@@ -4,6 +4,10 @@ Notable changes per release. Freyja is pre-1.0, so a minor version may break.
 
 ## Unreleased
 
+### Added
+
+- **`Agent::into_tool`, which lets one agent call another.** The calling model passes a `task`, the inner agent runs it with no history, and its answer is the tool result. The inner run's tokens count in the outer run's usage and token budget. `Tool` gains `call_metered`, with a default, so a tool of your own that calls a model can report its tokens too. A wrapper around another tool should forward it.
+
 ## 0.5.2 - 2026-11-29
 
 Record a real run once and replay it in tests. The documentation moves to https://rizukirr.github.io/freyja-web/, and the crate docs and examples lead with `Agent`. Nothing written for 0.5.1 breaks.
