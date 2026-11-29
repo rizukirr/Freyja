@@ -4,6 +4,16 @@ Notable changes per release. Freyja is pre-1.0, so a minor version may break.
 
 ## Unreleased
 
+Code written for 0.5 breaks in one place: `Decision` has a new `Ask` variant and is `#[non_exhaustive]`, so a match on it needs a trailing `_` arm.
+
+### Added
+
+- **A run can pause for approval and resume later.** A guard that answers `Decision::Ask` stops the run with the new `StopReason::Paused` before any tool of that turn runs. `Conversation::pending` lists the waiting calls, and `resume`, `resume_with`, `resume_streaming` and `resume_streaming_with` run or deny them and carry on, even after a restart with a persistent storage. Results are saved before the model is called again.
+
+### Changed
+
+- **`Decision` is `#[non_exhaustive]` and has `Ask`.**
+
 ## 0.5.3 - 2026-11-29
 
 An agent can now use another agent as a tool, and the inner run's tokens count in the outer one. Nothing written for 0.5.2 breaks.
