@@ -7,6 +7,7 @@ use crate::{
 };
 use futures_util::StreamExt;
 use serde_json::Value;
+use std::future::Future;
 use std::sync::Arc;
 
 /// How many tool calls one turn may run at once.
@@ -112,6 +113,9 @@ pub enum StopReason {
     /// The run's summed `total_tokens` reached the budget set with
     /// [`Agent::token_budget`].
     OverBudget,
+    /// The guard answered [`Decision::Ask`]. The turn's tool calls wait for
+    /// [`crate::Conversation::resume`].
+    Paused,
 }
 
 /// What a guard decided about one requested tool call.
@@ -119,12 +123,30 @@ pub enum StopReason {
 /// A `Deny` reaches the model as tool-result text, so the reason is the
 /// model's only route to recovering, apologising, asking for permission, or
 /// trying something else. A denial with no usable reason burns turns.
+///
+/// An `Ask` pauses the run with [`StopReason::Paused`] before any tool of
+/// that turn runs, until [`crate::Conversation::resume`] settles it.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Decision {
     /// Run the tool.
     Allow,
     /// Refuse, and tell the model why.
     Deny(String),
+    /// Wait for someone to decide.
+    Ask,
+}
+
+/// A tool call the model asked for that has no result yet.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct PendingCall {
+    /// The call's correlation id.
+    pub id: String,
+    /// The tool's name.
+    pub name: String,
+    /// The model's raw JSON arguments.
+    pub arguments: String,
 }
 
 impl Agent {
@@ -316,27 +338,38 @@ impl Agent {
     }
 
     /// Runs the tool loop over `messages`. See `run_inner`.
-    #[cfg(not(feature = "tracing"))]
     pub(crate) async fn run_loop(
         &self,
         messages: &mut Vec<Message>,
         cx: &Context,
         sink: Option<EventSink<'_>>,
     ) -> Result<Run, Error> {
-        self.run_inner(messages, cx, sink).await
+        let zero = Usage {
+            input_tokens: 0,
+            output_tokens: 0,
+            total_tokens: 0,
+        };
+        Self::spanned(self.run_inner(messages, cx, sink, zero, false)).await
     }
 
-    /// Runs the tool loop over `messages` inside a `run` span, target
-    /// `freyja`, and records the outcome on it: `stop`, `turns` and the token
-    /// counts when the run returns, or `error` when it fails. Every event
-    /// emitted during the run, tool calls included, nests under the span.
+    /// Runs `run` as it is.
+    #[cfg(not(feature = "tracing"))]
+    pub(crate) async fn spanned<F>(run: F) -> Result<Run, Error>
+    where
+        F: Future<Output = Result<Run, Error>>,
+    {
+        run.await
+    }
+
+    /// Runs `run` inside a `run` span, target `freyja`, and records the
+    /// outcome on it: `stop`, `turns` and the token counts when the run
+    /// returns, or `error` when it fails. Every event emitted during the run,
+    /// tool calls included, nests under the span.
     #[cfg(feature = "tracing")]
-    pub(crate) async fn run_loop(
-        &self,
-        messages: &mut Vec<Message>,
-        cx: &Context,
-        sink: Option<EventSink<'_>>,
-    ) -> Result<Run, Error> {
+    pub(crate) async fn spanned<F>(run: F) -> Result<Run, Error>
+    where
+        F: Future<Output = Result<Run, Error>>,
+    {
         use tracing::Instrument;
         use tracing::field::{Empty, debug, display};
 
@@ -350,10 +383,7 @@ impl Agent {
             total_tokens = Empty,
             error = Empty,
         );
-        let result = self
-            .run_inner(messages, cx, sink)
-            .instrument(span.clone())
-            .await;
+        let result = run.instrument(span.clone()).await;
         match &result {
             Ok(run) => {
                 span.record("stop", debug(&run.stop));
@@ -387,22 +417,29 @@ impl Agent {
     ///
     /// With a sink, every request streams and its events go to the sink as
     /// they arrive. Without one, every request is a plain `generate`.
-    async fn run_inner(
+    ///
+    /// `spent` is the usage already counted against the budget, which is what
+    /// a resumed run's tools used before the loop began.
+    ///
+    /// `resumed` says the run continues a turn that already made its forced
+    /// call, so `Required` is sent as `Auto` from the first request.
+    pub(crate) async fn run_inner(
         &self,
         messages: &mut Vec<Message>,
         cx: &Context,
         mut sink: Option<EventSink<'_>>,
+        spent: Usage,
+        resumed: bool,
     ) -> Result<Run, Error> {
         let original_len = messages.len();
         let mut request = self.template.clone();
+        if resumed && request.tool_choice == Some(ToolChoice::Required) {
+            request.tool_choice = Some(ToolChoice::Auto);
+        }
         request.messages = core::mem::take(messages);
         request.tools = self.definitions.clone();
 
-        let mut usage = Usage {
-            input_tokens: 0,
-            output_tokens: 0,
-            total_tokens: 0,
-        };
+        let mut usage = spent;
         let mut answer = String::new();
         let mut stop = StopReason::MaxTurns;
         let mut turns = 0usize;
@@ -474,10 +511,7 @@ impl Agent {
                 break;
             }
 
-            if self
-                .token_budget
-                .is_some_and(|budget| usage.total_tokens >= budget)
-            {
+            if self.over_budget(usage.total_tokens) {
                 answer = response.output_text();
                 stop = StopReason::OverBudget;
                 break;
@@ -513,54 +547,32 @@ impl Agent {
             }
 
             // Owned, so the futures below do not borrow `response`.
-            let calls: Vec<(String, String, String)> = response
+            let calls: Vec<PendingCall> = response
                 .tool_calls()
-                .map(|(id, name, arguments)| {
-                    (id.to_string(), name.to_string(), arguments.to_string())
+                .map(|(id, name, arguments)| PendingCall {
+                    id: id.to_string(),
+                    name: name.to_string(),
+                    arguments: arguments.to_string(),
                 })
                 .collect();
 
-            // Bounded rather than `join_all`, which starts every requested
-            // call at once. How many a turn requests is the model's choice,
-            // and a tool that opens a socket or a file handle turns that
-            // choice into pressure on the caller's process. `buffered` yields
-            // in input order, so nothing is refused or reordered, only
-            // staggered.
-            //
-            // The futures are collected before they are streamed. Streaming
-            // the `map` itself kept a closure over borrowed tuples alive across
-            // the await, which rustc cannot prove `Send` for every lifetime, so
-            // no `send` future could be spawned onto a multi-threaded runtime.
-            let pending: Vec<_> = calls
-                .iter()
-                .map(|(_, name, arguments)| self.dispatch(name, arguments, cx))
-                .collect();
-            let outputs: Vec<(String, Option<String>, Option<Usage>)> =
-                futures_util::stream::iter(pending)
-                    .buffered(MAX_CONCURRENT_TOOL_CALLS)
-                    .collect()
-                    .await;
-
-            request.messages.reserve(outputs.len());
-            let mut tool_stop = None;
-            for ((id, name, _), (output, stopped, tool_usage)) in calls.into_iter().zip(outputs) {
-                if let Some(tool_usage) = tool_usage {
-                    usage.input_tokens += tool_usage.input_tokens;
-                    usage.output_tokens += tool_usage.output_tokens;
-                    usage.total_tokens += tool_usage.total_tokens;
-                }
-                if tool_stop.is_none() {
-                    tool_stop = stopped;
-                }
-                if let Some(sink) = sink.as_deref_mut() {
-                    sink(AgentEvent::ToolResult {
-                        id: id.clone(),
-                        name,
-                        output: output.clone(),
-                    });
-                }
-                request.messages.push(Message::tool_result(id, output));
+            let decisions: Vec<Decision> = calls.iter().map(|call| self.decide(call, cx)).collect();
+            if decisions.contains(&Decision::Ask) {
+                answer = response.output_text();
+                stop = StopReason::Paused;
+                break;
             }
+            let denials = decisions
+                .into_iter()
+                .map(|decision| match decision {
+                    Decision::Deny(reason) => Some(reason),
+                    _ => None,
+                })
+                .collect();
+            let (results, tool_stop) = self
+                .run_calls(&calls, denials, cx, &mut usage, sink.as_deref_mut())
+                .await;
+            request.messages.extend(results);
             if let Some(reason) = tool_stop {
                 stop = StopReason::Stopped(reason);
                 break;
@@ -568,10 +580,7 @@ impl Agent {
 
             // Tools that call a model spend too, so the budget is checked
             // again before the next request.
-            if self
-                .token_budget
-                .is_some_and(|budget| usage.total_tokens >= budget)
-            {
+            if self.over_budget(usage.total_tokens) {
                 answer = response.output_text();
                 stop = StopReason::OverBudget;
                 break;
@@ -586,6 +595,74 @@ impl Agent {
             usage,
             turns,
         })
+    }
+
+    /// Whether `total` tokens reach the budget, when one is set.
+    pub(crate) fn over_budget(&self, total: u64) -> bool {
+        self.token_budget.is_some_and(|budget| total >= budget)
+    }
+
+    /// The guard's answer for one call, `Allow` when there is no guard.
+    pub(crate) fn decide(&self, call: &PendingCall, cx: &Context) -> Decision {
+        self.guard.as_ref().map_or(Decision::Allow, |guard| {
+            guard(&call.name, &call.arguments, cx)
+        })
+    }
+
+    /// Runs one turn's calls, concurrently and in order, and returns their
+    /// result messages and the first hook stop. `denials` holds, for each
+    /// call, why it may not run.
+    pub(crate) async fn run_calls(
+        &self,
+        calls: &[PendingCall],
+        denials: Vec<Option<String>>,
+        cx: &Context,
+        usage: &mut Usage,
+        mut sink: Option<&mut (dyn FnMut(AgentEvent) + Send + '_)>,
+    ) -> (Vec<Message>, Option<String>) {
+        // Bounded rather than `join_all`, which starts every requested
+        // call at once. How many a turn requests is the model's choice,
+        // and a tool that opens a socket or a file handle turns that
+        // choice into pressure on the caller's process. `buffered` yields
+        // in input order, so nothing is refused or reordered, only
+        // staggered.
+        //
+        // The futures are collected before they are streamed. Streaming
+        // the `map` itself kept a closure over borrowed tuples alive across
+        // the await, which rustc cannot prove `Send` for every lifetime, so
+        // no `send` future could be spawned onto a multi-threaded runtime.
+        let pending: Vec<_> = calls
+            .iter()
+            .zip(denials)
+            .map(|(call, denial)| self.dispatch(&call.name, &call.arguments, denial, cx))
+            .collect();
+        let outputs: Vec<(String, Option<String>, Option<Usage>)> =
+            futures_util::stream::iter(pending)
+                .buffered(MAX_CONCURRENT_TOOL_CALLS)
+                .collect()
+                .await;
+
+        let mut messages = Vec::with_capacity(outputs.len());
+        let mut tool_stop = None;
+        for (call, (output, stopped, tool_usage)) in calls.iter().zip(outputs) {
+            if let Some(tool_usage) = tool_usage {
+                usage.input_tokens += tool_usage.input_tokens;
+                usage.output_tokens += tool_usage.output_tokens;
+                usage.total_tokens += tool_usage.total_tokens;
+            }
+            if tool_stop.is_none() {
+                tool_stop = stopped;
+            }
+            if let Some(sink) = sink.as_deref_mut() {
+                sink(AgentEvent::ToolResult {
+                    id: call.id.clone(),
+                    name: call.name.clone(),
+                    output: output.clone(),
+                });
+            }
+            messages.push(Message::tool_result(call.id.clone(), output));
+        }
+        (messages, tool_stop)
     }
 
     /// Streams one request, handing each event to `sink`, and assembles the
@@ -684,17 +761,16 @@ impl Agent {
     /// Runs one requested call, turning every refusal and failure into text
     /// for the model.
     ///
-    /// The guard runs before the lookup, so no name reaches a tool without
-    /// passing it.
+    /// The caller evaluates the guard and passes a denial, so no call reaches
+    /// a tool without passing it.
     async fn dispatch(
         &self,
         name: &str,
         arguments: &str,
+        denial: Option<String>,
         cx: &Context,
     ) -> (String, Option<String>, Option<Usage>) {
-        if let Some(guard) = &self.guard
-            && let Decision::Deny(reason) = guard(name, arguments, cx)
-        {
+        if let Some(reason) = denial {
             let output = format!("denied: {reason}");
             let stop = crate::hook::first_stop(&self.hooks, |hook| {
                 hook.after_tool(name, arguments, &output, std::time::Duration::ZERO, cx)

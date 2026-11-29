@@ -1,7 +1,10 @@
 //! One conversation, and the storage holding it.
 
 use crate::agent::EventSink;
-use crate::{Agent, AgentEvent, Context, Error, InputContent, Message, Run, Storage};
+use crate::{
+    Agent, AgentEvent, Context, Decision, Error, InputContent, Message, PendingCall, Role, Run,
+    StopReason, Storage, Usage,
+};
 
 /// One conversation, driven one turn at a time.
 ///
@@ -254,6 +257,196 @@ impl<S: Storage> Conversation<S> {
         self.run(message.into(), cx, Some(&mut on_event)).await
     }
 
+    /// The tool calls waiting for an answer: every unanswered call of the
+    /// last model turn in storage.
+    ///
+    /// A run that paused on [`crate::Decision::Ask`] leaves its calls here,
+    /// and so does one a hook or the token budget stopped before its tools
+    /// ran. Empty when nothing waits.
+    pub async fn pending(&mut self) -> Result<Vec<PendingCall>, Error> {
+        let stored = self
+            .storage
+            .load()
+            .await
+            .map_err(|error| self.agent.storage_error(format!("storage load: {error}")))?;
+        Ok(unanswered(&stored))
+    }
+
+    /// Settles the waiting calls and carries the conversation on.
+    ///
+    /// `decide` is asked about each call of [`Conversation::pending`] that the
+    /// guard does not deny. `Allow` runs it, `Deny` tells the model why not,
+    /// and `Ask` for any call leaves everything waiting: nothing runs and the
+    /// run returns [`crate::StopReason::Paused`]. The results are saved before
+    /// the model is called again, so a call that ran is not run twice when
+    /// that request fails. A process that dies while a tool runs can still
+    /// run it again on the next resume, so a tool with a side effect should be
+    /// safe to repeat.
+    ///
+    /// This is a new run, with its own turn limit and token budget.
+    /// Sending a new message instead abandons the waiting calls.
+    ///
+    /// ```no_run
+    /// # async fn run(agent: freyja::Agent) -> Result<(), freyja::Error> {
+    /// use freyja::{Decision, InMemoryStorage, StopReason};
+    ///
+    /// let mut chat = agent.conversation(InMemoryStorage::new());
+    /// let run = chat.send("Email the report to Sam").await?;
+    /// if run.stop == StopReason::Paused {
+    ///     for call in chat.pending().await? {
+    ///         println!("{} wants to run with {}", call.name, call.arguments);
+    ///     }
+    ///     chat.resume(|_call| Decision::Allow).await?;
+    /// }
+    /// # Ok(())
+    /// # }
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// Fails when no call is waiting, and as [`Conversation::send`] does.
+    pub async fn resume(
+        &mut self,
+        decide: impl FnMut(&PendingCall) -> Decision + Send,
+    ) -> Result<Run, Error> {
+        self.resume_with(&Context::new(), decide).await
+    }
+
+    /// [`Conversation::resume`] with per-run context.
+    pub async fn resume_with(
+        &mut self,
+        cx: &Context,
+        decide: impl FnMut(&PendingCall) -> Decision + Send,
+    ) -> Result<Run, Error> {
+        self.resume_run(cx, decide, None).await
+    }
+
+    /// [`Conversation::resume`], streaming as [`Conversation::send_streaming`]
+    /// does.
+    pub async fn resume_streaming(
+        &mut self,
+        decide: impl FnMut(&PendingCall) -> Decision + Send,
+        on_event: impl FnMut(AgentEvent) + Send,
+    ) -> Result<Run, Error> {
+        self.resume_streaming_with(&Context::new(), decide, on_event)
+            .await
+    }
+
+    /// [`Conversation::resume_streaming`] with per-run context.
+    pub async fn resume_streaming_with(
+        &mut self,
+        cx: &Context,
+        decide: impl FnMut(&PendingCall) -> Decision + Send,
+        mut on_event: impl FnMut(AgentEvent) + Send,
+    ) -> Result<Run, Error> {
+        self.resume_run(cx, decide, Some(&mut on_event)).await
+    }
+
+    async fn resume_run(
+        &mut self,
+        cx: &Context,
+        mut decide: impl FnMut(&PendingCall) -> Decision + Send,
+        mut sink: Option<EventSink<'_>>,
+    ) -> Result<Run, Error> {
+        let stored = self
+            .storage
+            .load()
+            .await
+            .map_err(|error| self.agent.storage_error(format!("storage load: {error}")))?;
+        let calls = unanswered(&stored);
+        if calls.is_empty() {
+            return Err(self
+                .agent
+                .storage_error("nothing to resume: no tool call is waiting".into()));
+        }
+
+        let mut denials = Vec::with_capacity(calls.len());
+        let mut waiting = false;
+        for call in &calls {
+            let decision = match self.agent.decide(call, cx) {
+                Decision::Deny(reason) => Decision::Deny(reason),
+                _ => decide(call),
+            };
+            denials.push(match decision {
+                Decision::Allow => None,
+                Decision::Deny(reason) => Some(reason),
+                Decision::Ask => {
+                    waiting = true;
+                    None
+                }
+            });
+        }
+        let mut usage = Usage {
+            input_tokens: 0,
+            output_tokens: 0,
+            total_tokens: 0,
+        };
+        if waiting {
+            return Ok(Run {
+                answer: String::new(),
+                stop: StopReason::Paused,
+                usage,
+                turns: 0,
+            });
+        }
+
+        Agent::spanned(async {
+            let (results, tool_stop) = self
+                .agent
+                .run_calls(&calls, denials, cx, &mut usage, sink.as_deref_mut())
+                .await;
+            self.storage
+                .append(results)
+                .await
+                .map_err(|error| self.agent.storage_error(format!("storage append: {error}")))?;
+            let stopped = |stop| Run {
+                answer: String::new(),
+                stop,
+                usage,
+                turns: 0,
+            };
+            if let Some(reason) = tool_stop {
+                return Ok(stopped(StopReason::Stopped(reason)));
+            }
+            if self.agent.over_budget(usage.total_tokens) {
+                return Ok(stopped(StopReason::OverBudget));
+            }
+
+            let stored = self
+                .storage
+                .load()
+                .await
+                .map_err(|error| self.agent.storage_error(format!("storage load: {error}")))?;
+            let mut history = self.recall(stored).await?;
+            crate::repair::repair(&mut history);
+            let before = history.len();
+            let run = self
+                .agent
+                .run_inner(&mut history, cx, sink, usage, true)
+                .await?;
+            self.storage
+                .append(history.split_off(before))
+                .await
+                .map_err(|error| self.agent.storage_error(format!("storage append: {error}")))?;
+            Ok(run)
+        })
+        .await
+    }
+
+    /// What the model sees of `stored`, after the agent's memory.
+    async fn recall(&mut self, stored: Vec<Message>) -> Result<Vec<Message>, Error> {
+        match self.agent.memory_handle() {
+            Some(memory) => {
+                let mut state = crate::State::cached(&mut self.storage, &mut self.cache);
+                memory
+                    .recall(&stored, &mut state)
+                    .await
+                    .map_err(|error| self.agent.storage_error(format!("memory: {error}")))
+            }
+            None => Ok(stored),
+        }
+    }
+
     /// Loads, repairs, runs and stores one turn, the body every `send` shares.
     async fn run(
         &mut self,
@@ -270,16 +463,7 @@ impl<S: Storage> Conversation<S> {
             .await
             .map_err(|error| self.agent.storage_error(format!("storage load: {error}")))?;
 
-        let mut history = match self.agent.memory_handle() {
-            Some(memory) => {
-                let mut state = crate::State::cached(&mut self.storage, &mut self.cache);
-                memory
-                    .recall(&stored, &mut state)
-                    .await
-                    .map_err(|error| self.agent.storage_error(format!("memory: {error}")))?
-            }
-            None => stored,
-        };
+        let mut history = self.recall(stored).await?;
 
         history.push(turn.clone());
 
@@ -367,4 +551,36 @@ impl<S: Storage> Conversation<S> {
 
         Ok(run)
     }
+}
+
+/// The calls of the last model turn that have no result yet.
+fn unanswered(messages: &[Message]) -> Vec<PendingCall> {
+    let mut answered = Vec::new();
+    for message in messages.iter().rev() {
+        if message.role == Role::Tool {
+            for content in &message.content {
+                if let InputContent::ToolResult { call_id, .. } = content {
+                    answered.push(call_id.as_str());
+                }
+            }
+            continue;
+        }
+        return message
+            .content
+            .iter()
+            .filter_map(|content| match content {
+                InputContent::ToolCall {
+                    id,
+                    name,
+                    arguments,
+                } if !answered.contains(&id.as_str()) => Some(PendingCall {
+                    id: id.clone(),
+                    name: name.clone(),
+                    arguments: arguments.clone(),
+                }),
+                _ => None,
+            })
+            .collect();
+    }
+    Vec::new()
 }

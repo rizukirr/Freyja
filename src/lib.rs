@@ -123,7 +123,7 @@ pub mod testing;
 mod tracing_hook;
 mod transport;
 
-pub use agent::{Agent, AgentEvent, Decision, Run, StopReason};
+pub use agent::{Agent, AgentEvent, Decision, PendingCall, Run, StopReason};
 pub use agent_tool::AgentTool;
 pub use builtin::{HeuristicCounter, InMemoryStorage, JsonlStorage};
 pub use client::Client;
