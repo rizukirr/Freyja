@@ -20,9 +20,9 @@
 - Modify: `src/lib.rs`
 - Create: `tests/approval.rs`
 
-- [ ] Step 1: Read `src/agent.rs` and `src/conversation.rs` whole.
+- [x] Step 1: Read `src/agent.rs` and `src/conversation.rs` whole.
 
-- [ ] Step 2: In `src/agent.rs`, add `Ask` to `Decision`, mark it `#[non_exhaustive]`, and update its doc:
+- [x] Step 2: In `src/agent.rs`, add `Ask` to `Decision`, mark it `#[non_exhaustive]`, and update its doc:
 
 ```rust
 /// What a guard decided about one requested tool call.
@@ -71,7 +71,7 @@ pub struct PendingCall {
 
 In `src/lib.rs`, add `PendingCall` to the `pub use agent::{...}` list.
 
-- [ ] Step 3: In `src/agent.rs`, add these methods and change `dispatch`:
+- [x] Step 3: In `src/agent.rs`, add these methods and change `dispatch`:
 
 ```rust
     /// The guard's answer for one call, `Allow` when there is no guard.
@@ -126,11 +126,11 @@ In the loop, build `calls: Vec<PendingCall>` from `response.tool_calls()`, then:
 
 and keep the `tool_stop` and budget checks after it.
 
-- [ ] Step 4: Split the span from the loop. Rename the two cfg-gated `run_loop` methods into two cfg-gated `pub(crate) async fn spanned<F>(run: F) -> Result<Run, Error> where F: Future<Output = Result<Run, Error>>` associated functions: without `tracing` it is `run.await`, with it the existing span, `instrument` and record code wraps `run`. Give the loop a starting usage: `run_inner(&self, messages, cx, sink, spent: Usage)` begins `let mut usage = spent;`. Add a `pub(crate) async fn run_loop(&self, messages, cx, sink) -> Result<Run, Error>` that is `Self::spanned(self.run_inner(messages, cx, sink, zero_usage)).await`, where the zero value is a `Usage` with all three fields 0.
+- [x] Step 4: Split the span from the loop. Rename the two cfg-gated `run_loop` methods into two cfg-gated `pub(crate) async fn spanned<F>(run: F) -> Result<Run, Error> where F: Future<Output = Result<Run, Error>>` associated functions: without `tracing` it is `run.await`, with it the existing span, `instrument` and record code wraps `run`. Give the loop a starting usage: `run_inner(&self, messages, cx, sink, spent: Usage)` begins `let mut usage = spent;`. Add a `pub(crate) async fn run_loop(&self, messages, cx, sink) -> Result<Run, Error>` that is `Self::spanned(self.run_inner(messages, cx, sink, zero_usage)).await`, where the zero value is a `Usage` with all three fields 0.
 
 The budget check after tools in the loop uses `usage`, so resume's tool usage counts.
 
-- [ ] Step 5: In `src/conversation.rs`, factor the history building of `run` into:
+- [x] Step 5: In `src/conversation.rs`, factor the history building of `run` into:
 
 ```rust
     /// What the model sees of `stored`, after the agent's memory.
@@ -173,7 +173,7 @@ fn unanswered(messages: &[Message]) -> Vec<PendingCall> {
 }
 ```
 
-- [ ] Step 6: Add to `impl<S: Storage> Conversation<S>`, after `send_streaming_with`:
+- [x] Step 6: Add to `impl<S: Storage> Conversation<S>`, after `send_streaming_with`:
 
 ```rust
     /// The tool calls waiting for an answer: every unanswered call of the
@@ -322,7 +322,7 @@ and the private body:
 
 Fill the `spanned` block with: `let (results, tool_stop) = self.agent.run_calls(&calls, denials, cx, &mut usage, sink.as_deref_mut()).await;`, then `self.storage.append(results)` mapped to `storage_error(format!("storage append: {error}"))`. If `tool_stop` is `Some(reason)`, return `Run { answer: String::new(), stop: StopReason::Stopped(reason), usage, turns: 0 }`. If the agent's token budget is set and `usage.total_tokens >= budget`, return the same with `StopReason::OverBudget` (add a `pub(crate) fn over_budget(&self, total: u64) -> bool` on `Agent` and use it in the loop's checks too). Otherwise load storage again, `self.recall(stored)`, `crate::repair::repair(&mut history)`, `let before = history.len();`, `let run = self.agent.run_inner(&mut history, cx, sink, usage).await?;` (make `run_inner` `pub(crate)`), append `history.split_off(before)` to storage, and return `run`.
 
-- [ ] Step 7: Create `tests/approval.rs` covering, each as its own `#[tokio::test]`, driven by `ScriptedModel` and a counting tool:
+- [x] Step 7: Create `tests/approval.rs` covering, each as its own `#[tokio::test]`, driven by `ScriptedModel` and a counting tool:
   1. A turn with one call the guard allows and one it asks about: `StopReason::Paused`, `turns == 1`, neither tool ran, the guard was evaluated exactly once per call, and `pending()` lists both calls with their ids, names and arguments.
   2. `resume(|_| Decision::Allow)`: the tool runs once, the run is `Answered`, the model's next request holds the tool results, `pending()` is empty.
   3. `resume` with `Decision::Deny("no".into())`: the tool does not run and the model reads `denied: no`.
@@ -337,8 +337,8 @@ Fill the `spanned` block with: `let (results, tool_stop) = self.agent.run_calls(
   12. A sub-agent whose guard asks, used through `into_tool`: the outer model reads a result starting `error:`.
   13. A token budget and a hand-written tool overriding `call_metered`: tool tokens on resume count in `run.usage`, and over budget the run is `OverBudget` with no model call.
 
-- [ ] Step 8: Run `cargo --offline fmt`, then every command in the verify clause. Fix any other code in the crate that the new `Decision` variant or `#[non_exhaustive]` breaks, within the Files block.
-- [ ] Step 9: Commit the files in the Files block as "Pause a run for approval, and resume it from storage".
+- [x] Step 8: Run `cargo --offline fmt`, then every command in the verify clause. Fix any other code in the crate that the new `Decision` variant or `#[non_exhaustive]` breaks, within the Files block.
+- [x] Step 9: Commit the files in the Files block as "Pause a run for approval, and resume it from storage".
 
 ### Task 2: Changelog and roadmap (REPO) → verify: in REPO, `grep -c "Decision::Ask" CHANGELOG.md` is at least 1 and `grep -c "pause" README.md` is at least 1
 
