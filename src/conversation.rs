@@ -420,7 +420,10 @@ impl<S: Storage> Conversation<S> {
             let mut history = self.recall(stored).await?;
             crate::repair::repair(&mut history);
             let before = history.len();
-            let run = self.agent.run_inner(&mut history, cx, sink, usage).await?;
+            let run = self
+                .agent
+                .run_inner(&mut history, cx, sink, usage, true)
+                .await?;
             self.storage
                 .append(history.split_off(before))
                 .await

@@ -4,7 +4,7 @@ use freyja::testing::ScriptedModel;
 use freyja::{
     Agent, AgentEvent, Context, Decision, GenerateResponse, InMemoryStorage, InputContent,
     JsonlStorage, MeteredFuture, OutputContent, PendingCall, ResponseStatus, StopReason, Tool,
-    ToolDefinition, ToolFuture, Usage,
+    ToolChoice, ToolDefinition, ToolFuture, Usage,
 };
 use serde_json::json;
 use std::sync::Arc;
@@ -174,6 +174,42 @@ async fn resume_allow_runs_the_tools_and_the_model_continues() {
         vec![("a".into(), "done".into()), ("b".into(), "done".into())]
     );
     assert!(chat.pending().await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn resume_does_not_force_a_tool_call_again() {
+    let model = Arc::new(
+        ScriptedModel::new()
+            .respond(calls(vec![call("a", "act", "{}")], 0))
+            .respond(calls(vec![call("b", "act", "{}")], 0))
+            .respond(answer("finished", 0)),
+    );
+    let (tool, _) = Act::new("act");
+    let agent = Agent::new(model.clone())
+        .tool(tool)
+        .tool_choice(ToolChoice::Required)
+        .guard(ask_all());
+    let mut chat = agent.conversation(InMemoryStorage::new());
+    chat.send("go").await.unwrap();
+    // The first resume pauses again on the second call, and the next one answers.
+    let paused = chat.resume(|_| Decision::Allow).await.unwrap();
+    assert_eq!(paused.stop, StopReason::Paused);
+    let run = chat.resume(|_| Decision::Allow).await.unwrap();
+    assert_eq!(run.stop, StopReason::Answered);
+
+    let choices: Vec<_> = model
+        .requests()
+        .iter()
+        .map(|r| r.tool_choice.clone())
+        .collect();
+    assert_eq!(
+        choices,
+        vec![
+            Some(ToolChoice::Required),
+            Some(ToolChoice::Auto),
+            Some(ToolChoice::Auto)
+        ]
+    );
 }
 
 #[tokio::test]

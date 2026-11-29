@@ -349,7 +349,7 @@ impl Agent {
             output_tokens: 0,
             total_tokens: 0,
         };
-        Self::spanned(self.run_inner(messages, cx, sink, zero)).await
+        Self::spanned(self.run_inner(messages, cx, sink, zero, false)).await
     }
 
     /// Runs `run` as it is.
@@ -420,15 +420,22 @@ impl Agent {
     ///
     /// `spent` is the usage already counted against the budget, which is what
     /// a resumed run's tools used before the loop began.
+    ///
+    /// `resumed` says the run continues a turn that already made its forced
+    /// call, so `Required` is sent as `Auto` from the first request.
     pub(crate) async fn run_inner(
         &self,
         messages: &mut Vec<Message>,
         cx: &Context,
         mut sink: Option<EventSink<'_>>,
         spent: Usage,
+        resumed: bool,
     ) -> Result<Run, Error> {
         let original_len = messages.len();
         let mut request = self.template.clone();
+        if resumed && request.tool_choice == Some(ToolChoice::Required) {
+            request.tool_choice = Some(ToolChoice::Auto);
+        }
         request.messages = core::mem::take(messages);
         request.tools = self.definitions.clone();
 
