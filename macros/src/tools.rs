@@ -119,7 +119,7 @@ pub(crate) fn expand(attributes: TokenStream, input: TokenStream) -> Result<Toke
     let executor_body = if is_fallible {
         quote! {
             match #call_expression {
-                Ok(value) => ::freyja::__private::serde_json::to_string(&value)
+                Ok(value) => ::freyja::__private::tool_output(&value)
                     .map_err(::freyja::ToolError::Result),
                 Err(error) => Err(::freyja::ToolError::Execution(
                     ::std::string::ToString::to_string(&error),
@@ -128,7 +128,7 @@ pub(crate) fn expand(attributes: TokenStream, input: TokenStream) -> Result<Toke
         }
     } else {
         quote! {
-            ::freyja::__private::serde_json::to_string(&#call_expression)
+            ::freyja::__private::tool_output(&#call_expression)
                 .map_err(::freyja::ToolError::Result)
         }
     };

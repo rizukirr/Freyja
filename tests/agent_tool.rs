@@ -114,9 +114,7 @@ async fn the_context_reaches_the_inner_tools() {
     chat.send_with("go", &cx).await.unwrap();
 
     let last = inner.requests()[1].messages.last().unwrap().clone();
-    assert!(
-        matches!(&last.content[0], InputContent::ToolResult { output, .. } if output == "\"ada\"")
-    );
+    assert!(matches!(&last.content[0], InputContent::ToolResult { output, .. } if output == "ada"));
 }
 
 /// A hand-written tool that reports tokens of its own.

@@ -64,7 +64,7 @@ async fn typed_tools_generate_definitions_and_execute_json() {
             .call(r#"{"word":"ha","count":2}"#, &cx)
             .await
             .unwrap(),
-        r#""haha""#
+        "haha"
     );
 }
 
@@ -94,7 +94,7 @@ async fn async_tools_generate_definitions_and_execute_json() {
         echo.call(r#"{"word":"ha"}"#, &Context::new())
             .await
             .unwrap(),
-        r#""ha""#
+        "ha"
     );
 }
 
@@ -121,17 +121,14 @@ async fn async_tools_run_concurrently() {
         echo.call(r#"{"word":"ha"}"#, &cx),
         echo.call(r#"{"word":"ho"}"#, &cx)
     );
-    assert_eq!(first.unwrap(), r#""ha""#);
-    assert_eq!(second.unwrap(), r#""ho""#);
+    assert_eq!(first.unwrap(), "ha");
+    assert_eq!(second.unwrap(), "ho");
 }
 
 #[tokio::test]
 async fn a_fallible_tool_surfaces_its_error_arm() {
     let cx = Context::new();
-    assert_eq!(
-        divide.call(r#"{"a":84,"b":2}"#, &cx).await.unwrap(),
-        r#""42""#
-    );
+    assert_eq!(divide.call(r#"{"a":84,"b":2}"#, &cx).await.unwrap(), "42");
 
     let error = divide
         .call(r#"{"a":1,"b":0}"#, &cx)
@@ -160,13 +157,51 @@ async fn a_context_parameter_is_hidden_from_the_model_and_read_at_call_time() {
             .call(r#"{"greeting":"hi"}"#, &Context::new())
             .await
             .unwrap(),
-        r#""hi, stranger""#
+        "hi, stranger"
     );
 
     let mut cx = Context::new();
     cx.insert(UserId("ada".to_string()));
     assert_eq!(
         greet.call(r#"{"greeting":"hi"}"#, &cx).await.unwrap(),
-        r#""hi, ada""#
+        "hi, ada"
+    );
+}
+
+#[tool(description = "returns two lines")]
+fn lines() -> String {
+    "one\ntwo".to_string()
+}
+
+#[derive(serde::Serialize)]
+enum Mood {
+    Happy,
+}
+
+#[tool(description = "returns a unit variant")]
+fn mood() -> Mood {
+    Mood::Happy
+}
+
+#[derive(serde::Serialize)]
+struct Reply {
+    zebra: u8,
+    apple: u8,
+}
+
+#[tool(description = "returns a struct")]
+fn reply() -> Reply {
+    Reply { zebra: 1, apple: 2 }
+}
+
+#[tokio::test]
+async fn a_returned_string_reaches_the_model_as_text() {
+    let cx = Context::new();
+    assert_eq!(lines.call("{}", &cx).await.unwrap(), "one\ntwo");
+    assert_eq!(mood.call("{}", &cx).await.unwrap(), "Happy");
+    assert_eq!(add.call(r#"{"a":1,"b":2}"#, &cx).await.unwrap(), "3");
+    assert_eq!(
+        reply.call("{}", &cx).await.unwrap(),
+        r#"{"zebra":1,"apple":2}"#
     );
 }

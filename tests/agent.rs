@@ -392,9 +392,9 @@ async fn a_tool_reads_per_run_state_out_of_the_context() {
     let _first = requests.recv().unwrap();
     let second = requests.recv().unwrap();
     assert!(second.contains("call_w1"));
-    // The macro serialises with serde, so a `String` result is JSON-quoted and
-    // those quotes are escaped again inside the request body.
-    assert!(second.contains(r#"\"u-42\""#));
+    // A `String` result reaches the model as text, with no JSON quotes around it.
+    assert!(!second.contains(r#"\"u-42\""#));
+    assert!(second.contains("u-42"));
 }
 
 #[tokio::test]
@@ -416,7 +416,7 @@ async fn a_missing_context_value_reaches_the_model_as_text() {
     assert!(second.contains("call_w1"));
     assert!(second.contains("context is missing a value of type"));
     assert!(second.contains("UserId"));
-    assert!(!second.contains(r#"\"u-42\""#));
+    assert!(!second.contains("u-42"));
 }
 
 #[tokio::test]
@@ -533,7 +533,7 @@ async fn the_guard_reads_the_context() {
     let _first = denied_requests.recv().unwrap();
     let second = denied_requests.recv().unwrap();
     assert!(second.contains("no user on this run"));
-    assert!(!second.contains(r#"\"u-42\""#));
+    assert!(!second.contains("u-42"));
 
     let (allowed_base, allowed_requests) = serve(&[canned(CALLS_WHOAMI), canned(ANSWER)]);
     let allowed = Agent::new(client(allowed_base))
@@ -552,7 +552,7 @@ async fn the_guard_reads_the_context() {
 
     let _first = allowed_requests.recv().unwrap();
     let second = allowed_requests.recv().unwrap();
-    assert!(second.contains(r#"\"u-42\""#));
+    assert!(second.contains("u-42"));
     assert!(!second.contains("no user on this run"));
 }
 
