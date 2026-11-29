@@ -23,7 +23,7 @@
 - Modify: `src/agent.rs`
 - Modify: `src/lib.rs`
 
-- [ ] Step 1: In `src/model/tools.rs`, after the `ToolFuture` alias, add:
+- [x] Step 1: In `src/model/tools.rs`, after the `ToolFuture` alias, add:
 
 ```rust
 /// The future returned by [`Tool::call_metered`]: what the call returned, and
@@ -50,7 +50,7 @@ Import `Usage` in that file from where `ToolChoice` and friends get their types 
     }
 ```
 
-- [ ] Step 2: In the `Timeout` doc example on `Tool` in `src/model/tools.rs`, add `MeteredFuture` to its `use freyja::{...}` line and add this method to its `impl Tool for Timeout<T>` block, after `call`:
+- [x] Step 2: In the `Timeout` doc example on `Tool` in `src/model/tools.rs`, add `MeteredFuture` to its `use freyja::{...}` line and add this method to its `impl Tool for Timeout<T>` block, after `call`:
 
 ```rust
 ///     fn call_metered<'a>(&'a self, arguments: &'a str, cx: &'a Context) -> MeteredFuture<'a> {
@@ -67,9 +67,9 @@ Import `Usage` in that file from where `ToolChoice` and friends get their types 
 
 and add one sentence to the prose above or below the example: "A wrapper forwards `call_metered` too, so the tokens of a wrapped tool that calls a model are still counted."
 
-- [ ] Step 3: In `src/model/mod.rs` add `MeteredFuture` to the `pub use tools::{...}` list, and in `src/lib.rs` add `MeteredFuture` to the `pub use model::{...}` list.
+- [x] Step 3: In `src/model/mod.rs` add `MeteredFuture` to the `pub use tools::{...}` list, and in `src/lib.rs` add `MeteredFuture` to the `pub use model::{...}` list.
 
-- [ ] Step 4: Create `src/agent_tool.rs`:
+- [x] Step 4: Create `src/agent_tool.rs`:
 
 ```rust
 //! An agent offered to another agent as a tool.
@@ -187,9 +187,9 @@ impl Tool for AgentTool {
 
 If `ToolDefinition::new` does not accept `&String`, pass `self.name.clone()` and `self.description.clone()`. If `task` (a `String`) does not convert into `Message`, wrap it as `Message::text(crate::Role::User, task)`.
 
-- [ ] Step 5: In `src/lib.rs` add `mod agent_tool;` beside `mod agent;` and `pub use agent_tool::AgentTool;` beside the other `pub use` lines.
+- [x] Step 5: In `src/lib.rs` add `mod agent_tool;` beside `mod agent;` and `pub use agent_tool::AgentTool;` beside the other `pub use` lines.
 
-- [ ] Step 6: In `src/agent.rs`, add this method to `impl Agent`, right after `conversation`:
+- [x] Step 6: In `src/agent.rs`, add this method to `impl Agent`, right after `conversation`:
 
 ```rust
     /// Turns this agent into a tool that another agent can call.
@@ -224,7 +224,7 @@ If `ToolDefinition::new` does not accept `&String`, pass `self.name.clone()` and
 
 If `Client` is not `Clone`, build both agents from `Client::from_env` style values instead, matching how other doc examples get a client.
 
-- [ ] Step 7: In `src/agent.rs`, change `dispatch` to return `(String, Option<String>, Option<Usage>)`. The two early returns (guard deny and hook stop) return `None` as the third value. Replace the tool lookup with:
+- [x] Step 7: In `src/agent.rs`, change `dispatch` to return `(String, Option<String>, Option<Usage>)`. The two early returns (guard deny and hook stop) return `None` as the third value. Replace the tool lookup with:
 
 ```rust
         let started = std::time::Instant::now();
@@ -267,7 +267,7 @@ After the existing `if let Some(reason) = tool_stop { ... break; }` block, add:
 
 Update the `token_budget` doc comment: the sum includes what tools report through [`Tool::call_metered`], it is checked after each model call and again after a turn's tools, and when tools take the run over, those tools have run and no further model call is made.
 
-- [ ] Step 8: Create `tests/agent_tool.rs`:
+- [x] Step 8: Create `tests/agent_tool.rs`:
 
 ```rust
 //! One agent calling another through `Agent::into_tool`.
@@ -490,8 +490,8 @@ async fn arguments_without_a_task_are_an_error_result() {
 
 Check `Context`'s read method name in `src/model/tools.rs` and use it in place of `get` if it differs. Check how `#[tool]` takes `cx: &Context` in `tests/tool_macro.rs`.
 
-- [ ] Step 9: Run `cargo --offline fmt`, then every command in the verify clause.
-- [ ] Step 10: Commit the files in the Files block as "One agent can call another as a tool, and its tokens count".
+- [x] Step 9: Run `cargo --offline fmt`, then every command in the verify clause.
+- [x] Step 10: Commit the files in the Files block as "One agent can call another as a tool, and its tokens count".
 
 ### Task 2: Changelog and roadmap (REPO) → verify: in REPO, `grep -l into_tool CHANGELOG.md README.md` lists both files
 
