@@ -15,18 +15,19 @@ use crate::Message;
 /// result has lost the call it answers, which is a shape some provider
 /// counting endpoints reject outright.
 ///
-/// `Send` and not `Sync`, matching [`crate::Storage`]: an
-/// [`crate::InMemoryStorage`] owns its counter and a [`crate::Conversation`]
-/// owns its backend outright, so nothing shares one.
+/// The trait asks only for `Send`, which is enough for
+/// [`crate::window_by_tokens`], since it borrows a counter for one call.
+/// [`crate::Window::tokens`] also asks for `Sync`, because the window belongs
+/// to an [`crate::Agent`], which its conversations share.
 pub trait TokenCounter: Send {
     /// Approximates the tokens `message` contributes.
     ///
-    /// Must be cheap. It runs once per message on every
-    /// [`load`](crate::Storage::load).
+    /// Must be cheap. It runs over the history, message by message, each time
+    /// a window decides what to keep.
     ///
     /// Infallible on purpose. A trimmer cannot ask anyone what to do about a
-    /// failed estimate, and refusing to load a conversation over one is worse
-    /// than a bad estimate, so a counter that could fail returns its own guess
+    /// failed estimate, and failing a conversation over one is worse than a
+    /// bad estimate, so a counter that could fail returns its own guess
     /// instead.
     fn count(&self, message: &Message) -> usize;
 }
