@@ -260,9 +260,12 @@ impl Agent {
     /// `tokens`.
     ///
     /// Checked after each model call, against the sum of every call's
-    /// `total_tokens` so far in this run. When it is reached, the run ends
+    /// `total_tokens` so far in this run, plus what tools report through
+    /// [`Tool::call_metered`]. When a model call reaches it, the run ends
     /// with [`StopReason::OverBudget`], no requested tool runs, and the
-    /// answer is that call's text. A call that reports no usage counts as
+    /// answer is that call's text. It is checked again after a turn's tools,
+    /// and when tools take the run over, those tools have run and no further
+    /// model call is made. A call that reports no usage counts as
     /// zero. Each run starts from zero, so a conversation's second message
     /// has the whole budget again. Unset, a run has no budget.
     pub fn token_budget(mut self, tokens: u64) -> Self {
@@ -532,14 +535,20 @@ impl Agent {
                 .iter()
                 .map(|(_, name, arguments)| self.dispatch(name, arguments, cx))
                 .collect();
-            let outputs: Vec<(String, Option<String>)> = futures_util::stream::iter(pending)
-                .buffered(MAX_CONCURRENT_TOOL_CALLS)
-                .collect()
-                .await;
+            let outputs: Vec<(String, Option<String>, Option<Usage>)> =
+                futures_util::stream::iter(pending)
+                    .buffered(MAX_CONCURRENT_TOOL_CALLS)
+                    .collect()
+                    .await;
 
             request.messages.reserve(outputs.len());
             let mut tool_stop = None;
-            for ((id, name, _), (output, stopped)) in calls.into_iter().zip(outputs) {
+            for ((id, name, _), (output, stopped, tool_usage)) in calls.into_iter().zip(outputs) {
+                if let Some(tool_usage) = tool_usage {
+                    usage.input_tokens += tool_usage.input_tokens;
+                    usage.output_tokens += tool_usage.output_tokens;
+                    usage.total_tokens += tool_usage.total_tokens;
+                }
                 if tool_stop.is_none() {
                     tool_stop = stopped;
                 }
@@ -554,6 +563,17 @@ impl Agent {
             }
             if let Some(reason) = tool_stop {
                 stop = StopReason::Stopped(reason);
+                break;
+            }
+
+            // Tools that call a model spend too, so the budget is checked
+            // again before the next request.
+            if self
+                .token_budget
+                .is_some_and(|budget| usage.total_tokens >= budget)
+            {
+                answer = response.output_text();
+                stop = StopReason::OverBudget;
                 break;
             }
         }
@@ -608,6 +628,35 @@ impl Agent {
         Conversation::new(self.clone(), storage)
     }
 
+    /// Turns this agent into a tool that another agent can call.
+    ///
+    /// The calling model sees `name` and `description` and passes one string,
+    /// `task`. See [`crate::AgentTool`] for what a call does.
+    ///
+    /// ```no_run
+    /// # async fn run(client: freyja::Client) -> Result<(), freyja::Error> {
+    /// use freyja::Agent;
+    ///
+    /// let researcher = Agent::new(client.clone())
+    ///     .system("You research one question and report what you found.")
+    ///     .into_tool("research", "Researches a question and returns the findings");
+    ///
+    /// let run = Agent::new(client)
+    ///     .tool(researcher)
+    ///     .ask("What changed in the last Rust release?")
+    ///     .await?;
+    /// println!("{}", run.answer);
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn into_tool(
+        self,
+        name: impl Into<String>,
+        description: impl Into<String>,
+    ) -> crate::AgentTool {
+        crate::AgentTool::new(self, name.into(), description.into())
+    }
+
     /// Answers one message with no history.
     ///
     /// Sends the agent's configuration and `message`, runs the tool loop, and
@@ -642,7 +691,7 @@ impl Agent {
         name: &str,
         arguments: &str,
         cx: &Context,
-    ) -> (String, Option<String>) {
+    ) -> (String, Option<String>, Option<Usage>) {
         if let Some(guard) = &self.guard
             && let Decision::Deny(reason) = guard(name, arguments, cx)
         {
@@ -650,26 +699,29 @@ impl Agent {
             let stop = crate::hook::first_stop(&self.hooks, |hook| {
                 hook.after_tool(name, arguments, &output, std::time::Duration::ZERO, cx)
             });
-            return (output, stop);
+            return (output, stop, None);
         }
         if let Some(reason) =
             crate::hook::first_stop(&self.hooks, |hook| hook.before_tool(name, arguments, cx))
         {
-            return (format!("stopped: {reason}"), Some(reason));
+            return (format!("stopped: {reason}"), Some(reason), None);
         }
         let started = std::time::Instant::now();
-        let output = match self.tools.iter().find(|tool| tool.name() == name) {
-            Some(tool) => tool
-                .call(arguments, cx)
-                .await
-                .unwrap_or_else(|error| format!("error: {error}")),
-            None => format!("error: unknown tool '{name}'"),
+        let (output, usage) = match self.tools.iter().find(|tool| tool.name() == name) {
+            Some(tool) => {
+                let (result, usage) = tool.call_metered(arguments, cx).await;
+                (
+                    result.unwrap_or_else(|error| format!("error: {error}")),
+                    usage,
+                )
+            }
+            None => (format!("error: unknown tool '{name}'"), None),
         };
         let elapsed = started.elapsed();
         let stop = crate::hook::first_stop(&self.hooks, |hook| {
             hook.after_tool(name, arguments, &output, elapsed, cx)
         });
-        (output, stop)
+        (output, stop, usage)
     }
 }
 
