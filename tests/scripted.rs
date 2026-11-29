@@ -99,14 +99,12 @@ async fn tool_call_returns_one_call_with_a_unique_id() {
 
 #[tokio::test]
 async fn respond_returns_the_response_as_given() {
-    let given = GenerateResponse {
-        id: "mine".into(),
-        model: "m".into(),
-        status: ResponseStatus::Incomplete,
-        content: vec![OutputContent::Text("cut".into())],
-        usage: None,
-        provider_metadata: None,
-    };
+    let mut given = GenerateResponse::new(
+        ResponseStatus::Incomplete,
+        vec![OutputContent::Text("cut".into())],
+    );
+    given.id = "mine".into();
+    given.model = "m".into();
     let model = ScriptedModel::new().respond(given.clone());
 
     let response = model

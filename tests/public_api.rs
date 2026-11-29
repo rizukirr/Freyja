@@ -78,3 +78,25 @@ fn the_extension_traits_are_public() {
     let _: freyja::Flow = freyja::Flow::Continue;
     let _: Option<freyja::State<'static>> = None;
 }
+
+#[test]
+fn usage_and_response_have_constructors() {
+    use freyja::model::{GenerateResponse, OutputContent, ResponseStatus, Usage};
+
+    let usage = Usage::new(3, 4);
+    assert_eq!(
+        (usage.input_tokens, usage.output_tokens, usage.total_tokens),
+        (3, 4, 7)
+    );
+    assert_eq!(Usage::default().total_tokens, 0);
+
+    let mut response = GenerateResponse::new(
+        ResponseStatus::Completed,
+        vec![OutputContent::Text("hi".into())],
+    );
+    assert!(response.id.is_empty() && response.model.is_empty());
+    assert!(response.usage.is_none() && response.provider_metadata.is_none());
+    response.usage = Some(usage);
+    assert_eq!(response.usage, Some(usage));
+    assert_eq!(response.content, vec![OutputContent::Text("hi".into())]);
+}

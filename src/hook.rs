@@ -1,6 +1,6 @@
 //! Code that runs around every model call and tool call an agent makes.
 
-use crate::{Context, GenerateRequest, GenerateResponse};
+use crate::{Context, GenerateRequest, GenerateResponse, ToolCall};
 use std::time::Duration;
 
 /// What a [`Hook`] tells the loop to do next.
@@ -41,23 +41,16 @@ pub trait Hook: Send + Sync {
     }
 
     /// Before each tool call the guard allowed.
-    fn before_tool(&self, name: &str, arguments: &str, cx: &Context) -> Flow {
-        let _ = (name, arguments, cx);
+    fn before_tool(&self, call: &ToolCall, cx: &Context) -> Flow {
+        let _ = (call, cx);
         Flow::Continue
     }
 
     /// After each tool call, with the text the model will read and how long
     /// the call took. Also called for a call the guard refused, with output
     /// `denied: <reason>` and a zero duration, so an audit sees every request.
-    fn after_tool(
-        &self,
-        name: &str,
-        arguments: &str,
-        output: &str,
-        elapsed: Duration,
-        cx: &Context,
-    ) -> Flow {
-        let _ = (name, arguments, output, elapsed, cx);
+    fn after_tool(&self, call: &ToolCall, output: &str, elapsed: Duration, cx: &Context) -> Flow {
+        let _ = (call, output, elapsed, cx);
         Flow::Continue
     }
 }

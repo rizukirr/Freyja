@@ -81,17 +81,15 @@ impl Recorder {
 fn script() -> ScriptedModel {
     ScriptedModel::new()
         .tool_call("add", json!({"a": 1, "b": 2}))
-        .respond(GenerateResponse {
-            id: "r".into(),
-            model: "scripted".into(),
-            status: ResponseStatus::Completed,
-            content: vec![OutputContent::Text("3".into())],
-            usage: Some(Usage {
-                input_tokens: 10,
-                output_tokens: 2,
-                total_tokens: 12,
-            }),
-            provider_metadata: None,
+        .respond({
+            let mut response = GenerateResponse::new(
+                ResponseStatus::Completed,
+                vec![OutputContent::Text("3".into())],
+            );
+            response.id = "r".into();
+            response.model = "scripted".into();
+            response.usage = Some(Usage::new(10, 2));
+            response
         })
 }
 
@@ -171,7 +169,7 @@ async fn a_refused_tool_call_is_still_an_event() {
 
     let run = Agent::new(script())
         .tool(add)
-        .guard(|_name, _arguments, _cx| Decision::Deny("not today".into()))
+        .guard(|_call, _cx| Decision::Deny("not today".into()))
         .hook(Tracing::new())
         .ask("add 1 and 2")
         .await

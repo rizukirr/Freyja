@@ -4,15 +4,17 @@ Notable changes per release. Freyja is pre-1.0, so a minor version may break.
 
 ## Unreleased
 
-Code written for 0.5 breaks in one place: `Decision` has a new `Ask` variant and is `#[non_exhaustive]`, so a match on it needs a trailing `_` arm.
+Upgrading from 0.5:
+
+- `Decision` has `Ask` and is `#[non_exhaustive]`, so a match on it needs a trailing `_` arm.
+- The guard takes `&ToolCall` instead of a name and arguments, so it reads `call.name` and `call.arguments`.
+- `Hook::before_tool` and `Hook::after_tool` take `&ToolCall` instead of a name and arguments.
+- `Run`, `Usage`, `GenerateRequest`, `GenerateResponse`, `InputContent`, `OutputContent`, `ResponseStatus` and `ReasoningEffort` are `#[non_exhaustive]`, so they can grow without another break. A match on one of the enums needs a trailing `_` arm. Build the structs with `GenerateRequest::new` and its builders, `GenerateResponse::new` and `Usage::new` instead of struct literals.
+- `#[tool]` sends a returned string as text, not as JSON.
 
 ### Added
 
 - **A run can pause for approval and resume later.** A guard that answers `Decision::Ask` stops the run with the new `StopReason::Paused` before any tool of that turn runs. `Conversation::pending` lists the waiting calls, and `resume`, `resume_with`, `resume_streaming` and `resume_streaming_with` run or deny them and carry on, even after a restart with a persistent storage. Results are saved before the model is called again.
-
-### Changed
-
-- **`Decision` is `#[non_exhaustive]` and has `Ask`.**
 
 ## 0.5.3 - 2026-11-29
 

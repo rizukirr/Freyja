@@ -83,7 +83,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 /// A tool call being assembled from fragments.
-struct PendingCall {
+struct PartialCall {
     id: String,
     name: String,
     arguments: String,
@@ -95,7 +95,7 @@ struct PendingCall {
 /// completed parts that [`EventStream::into_response`] hands back.
 pub(super) struct Assembler {
     endpoint: Arc<str>,
-    pending: HashMap<usize, PendingCall>,
+    pending: HashMap<usize, PartialCall>,
     captured: Vec<OutputContent>,
     id: String,
     model: String,
@@ -187,7 +187,7 @@ impl Assembler {
             RawDelta::ToolStart { slot, id, name } => {
                 self.pending.insert(
                     slot,
-                    PendingCall {
+                    PartialCall {
                         id,
                         name,
                         arguments: String::new(),

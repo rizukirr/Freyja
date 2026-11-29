@@ -123,7 +123,7 @@ pub mod testing;
 mod tracing_hook;
 mod transport;
 
-pub use agent::{Agent, AgentEvent, Decision, PendingCall, Run, StopReason};
+pub use agent::{Agent, AgentEvent, Decision, Run, StopReason, ToolCall};
 pub use agent_tool::AgentTool;
 pub use builtin::{HeuristicCounter, InMemoryStorage, JsonlStorage};
 pub use client::Client;
@@ -154,4 +154,17 @@ pub mod __private {
     pub use schemars;
     pub use serde;
     pub use serde_json;
+
+    /// What a `#[tool]` sends the model for a returned value: the text itself
+    /// when the value serializes to a JSON string, the JSON otherwise.
+    pub fn tool_output<T: serde::Serialize + ?Sized>(
+        value: &T,
+    ) -> Result<String, serde_json::Error> {
+        let json = serde_json::to_string(value)?;
+        if json.starts_with('"') {
+            serde_json::from_str(&json)
+        } else {
+            Ok(json)
+        }
+    }
 }

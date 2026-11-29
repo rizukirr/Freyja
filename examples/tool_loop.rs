@@ -88,6 +88,7 @@ async fn main() {
                 } => println!("tool call: {name}({arguments})"),
                 // Opaque provider state, carried back by to_message().
                 OutputContent::Reasoning { .. } => {}
+                _ => {}
             }
         }
 

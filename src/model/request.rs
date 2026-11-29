@@ -3,7 +3,10 @@ use crate::dialect::Dialect;
 use serde_json::{Map, Value};
 
 /// A provider-neutral generation request.
+///
+/// More fields may be added later.
 #[derive(Debug, Clone, Default, PartialEq)]
+#[non_exhaustive]
 pub struct GenerateRequest {
     /// Model identifier. `None` uses the endpoint default.
     pub model: Option<String>,

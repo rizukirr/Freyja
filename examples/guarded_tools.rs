@@ -12,8 +12,8 @@
 //! ```
 
 use freyja::{
-    Agent, Client, Context, Decision, EndpointPreset, StopReason, Tool, ToolDefinition, ToolError,
-    ToolFuture, tool,
+    Agent, Client, Context, Decision, EndpointPreset, StopReason, Tool, ToolCall, ToolDefinition,
+    ToolError, ToolFuture, tool,
 };
 use serde_json::{Value, json};
 use std::sync::{Arc, Mutex};
@@ -97,8 +97,8 @@ fn order_total(order: String) -> Result<u64, String> {
 /// One policy covering both outcomes. The guard runs before every tool call
 /// and reads the same [`Context`] the tools do, so authorisation lives on the
 /// run rather than in the tool, and `issue_refund` needs no branch of its own.
-fn refunds_need_authority(name: &str, _arguments: &str, cx: &Context) -> Decision {
-    if name != "issue_refund" {
+fn refunds_need_authority(call: &ToolCall, cx: &Context) -> Decision {
+    if call.name != "issue_refund" {
         return Decision::Allow;
     }
     match cx.get::<Operator>() {

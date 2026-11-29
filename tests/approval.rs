@@ -3,7 +3,7 @@
 use freyja::testing::ScriptedModel;
 use freyja::{
     Agent, AgentEvent, Context, Decision, GenerateResponse, InMemoryStorage, InputContent,
-    JsonlStorage, MeteredFuture, OutputContent, PendingCall, ResponseStatus, StopReason, Tool,
+    JsonlStorage, MeteredFuture, OutputContent, ResponseStatus, StopReason, Tool, ToolCall,
     ToolChoice, ToolDefinition, ToolFuture, Usage,
 };
 use serde_json::json;
@@ -48,29 +48,18 @@ impl Tool for Act {
     fn call_metered<'a>(&'a self, arguments: &'a str, cx: &'a Context) -> MeteredFuture<'a> {
         Box::pin(async move {
             let result = self.call(arguments, cx).await;
-            let usage = (self.tokens > 0).then_some(Usage {
-                input_tokens: self.tokens,
-                output_tokens: 0,
-                total_tokens: self.tokens,
-            });
+            let usage = (self.tokens > 0).then_some(Usage::new(self.tokens, 0));
             (result, usage)
         })
     }
 }
 
 fn response(status: ResponseStatus, content: Vec<OutputContent>, total: u64) -> GenerateResponse {
-    GenerateResponse {
-        id: "r".into(),
-        model: "scripted".into(),
-        status,
-        content,
-        usage: (total > 0).then_some(Usage {
-            input_tokens: total,
-            output_tokens: 0,
-            total_tokens: total,
-        }),
-        provider_metadata: None,
-    }
+    let mut response = GenerateResponse::new(status, content);
+    response.id = "r".into();
+    response.model = "scripted".into();
+    response.usage = (total > 0).then_some(Usage::new(total, 0));
+    response
 }
 
 fn call(id: &str, name: &str, arguments: &str) -> OutputContent {
@@ -108,8 +97,8 @@ fn results(model: &ScriptedModel, index: usize) -> Vec<(String, String)> {
         .collect()
 }
 
-fn ask_all() -> impl Fn(&str, &str, &Context) -> Decision + Send + Sync + 'static {
-    |_, _, _| Decision::Ask
+fn ask_all() -> impl Fn(&ToolCall, &Context) -> Decision + Send + Sync + 'static {
+    |_, _| Decision::Ask
 }
 
 /// A model that asks for two calls to `act`, then answers.
@@ -130,7 +119,7 @@ async fn an_ask_pauses_the_turn_before_any_tool_runs() {
     let (tool, runs) = Act::new("act");
     let evaluated = Arc::new(AtomicUsize::new(0));
     let seen = evaluated.clone();
-    let agent = Agent::new(model.clone()).tool(tool).guard(move |_, _, _| {
+    let agent = Agent::new(model.clone()).tool(tool).guard(move |_, _| {
         // The first call is allowed and the second is asked about.
         if seen.fetch_add(1, Ordering::SeqCst) == 0 {
             Decision::Allow
@@ -231,19 +220,17 @@ async fn resume_deny_tells_the_model_why() {
 async fn resume_asks_only_about_calls_the_guard_did_not_deny() {
     let model = two_calls();
     let (tool, runs) = Act::new("act");
-    let agent = Agent::new(model.clone())
-        .tool(tool)
-        .guard(|_, arguments, _| {
-            if arguments.contains('1') {
-                Decision::Deny("guarded".into())
-            } else {
-                Decision::Ask
-            }
-        });
+    let agent = Agent::new(model.clone()).tool(tool).guard(|call, _| {
+        if call.arguments.contains('1') {
+            Decision::Deny("guarded".into())
+        } else {
+            Decision::Ask
+        }
+    });
     let mut chat = agent.conversation(InMemoryStorage::new());
     assert_eq!(chat.send("go").await.unwrap().stop, StopReason::Paused);
 
-    let mut asked: Vec<PendingCall> = Vec::new();
+    let mut asked: Vec<ToolCall> = Vec::new();
     chat.resume(|call| {
         asked.push(call.clone());
         Decision::Allow

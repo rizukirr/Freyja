@@ -3,7 +3,7 @@
 use freyja::{
     Agent, Context, Decision, Error, Flow, GenerateRequest, GenerateResponse, Hook,
     InMemoryStorage, Model, ModelFuture, OutputContent, ResponseStatus, Role, StopReason, Tool,
-    ToolDefinition, ToolError, ToolFuture, tool,
+    ToolCall, ToolDefinition, ToolError, ToolFuture, tool,
 };
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -52,14 +52,10 @@ impl Model for Scripted {
 }
 
 fn response(status: ResponseStatus, content: Vec<OutputContent>) -> GenerateResponse {
-    GenerateResponse {
-        id: "r".into(),
-        model: "scripted".into(),
-        status,
-        content,
-        usage: None,
-        provider_metadata: None,
-    }
+    let mut response = GenerateResponse::new(status, content);
+    response.id = "r".into();
+    response.model = "scripted".into();
+    response
 }
 
 fn tool_call_then_answer() -> Vec<GenerateResponse> {
@@ -120,19 +116,15 @@ impl Hook for Recorder {
         self.record("after_model", "after_model".into())
     }
 
-    fn before_tool(&self, name: &str, arguments: &str, _cx: &Context) -> Flow {
-        self.record("before_tool", format!("before_tool {name} {arguments}"))
+    fn before_tool(&self, call: &ToolCall, _cx: &Context) -> Flow {
+        self.record(
+            "before_tool",
+            format!("before_tool {} {}", call.name, call.arguments),
+        )
     }
 
-    fn after_tool(
-        &self,
-        name: &str,
-        _arguments: &str,
-        output: &str,
-        _elapsed: Duration,
-        _cx: &Context,
-    ) -> Flow {
-        self.record("after_tool", format!("after_tool {name} {output}"))
+    fn after_tool(&self, call: &ToolCall, output: &str, _elapsed: Duration, _cx: &Context) -> Flow {
+        self.record("after_tool", format!("after_tool {} {output}", call.name))
     }
 }
 
@@ -276,7 +268,7 @@ async fn after_tool_sees_a_refused_call() {
     let log = Log::default();
     let agent = Agent::new(Scripted::new(tool_call_then_answer()))
         .tool(add)
-        .guard(|_name, _arguments, _cx| Decision::Deny("no".into()))
+        .guard(|_call, _cx| Decision::Deny("no".into()))
         .hook(Recorder::new(&log));
     let mut chat = agent.conversation(InMemoryStorage::new());
 
@@ -290,4 +282,43 @@ async fn after_tool_sees_a_refused_call() {
         .collect();
     assert_eq!(after.len(), 1);
     assert!(after[0].starts_with("after_tool add denied:"));
+}
+
+/// Logs the call id each stage sees into a shared list.
+struct Ids(Log);
+
+impl Hook for Ids {
+    fn before_tool(&self, call: &ToolCall, _cx: &Context) -> Flow {
+        self.0.lock().unwrap().push(format!("before {}", call.id));
+        Flow::Continue
+    }
+
+    fn after_tool(
+        &self,
+        call: &ToolCall,
+        _output: &str,
+        _elapsed: Duration,
+        _cx: &Context,
+    ) -> Flow {
+        self.0.lock().unwrap().push(format!("after {}", call.id));
+        Flow::Continue
+    }
+}
+
+#[tokio::test]
+async fn the_guard_and_both_tool_hooks_see_the_call_id() {
+    let log = Log::default();
+    let seen = log.clone();
+    let agent = Agent::new(Scripted::new(tool_call_then_answer()))
+        .tool(add)
+        .guard(move |call, _cx| {
+            seen.lock().unwrap().push(format!("guard {}", call.id));
+            Decision::Allow
+        })
+        .hook(Ids(log.clone()));
+    let mut chat = agent.conversation(InMemoryStorage::new());
+
+    chat.send("add 1 and 2").await.expect("run");
+
+    assert_eq!(entries(&log), ["guard c1", "before c1", "after c1"]);
 }

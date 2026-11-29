@@ -2,8 +2,8 @@
 
 use crate::agent::EventSink;
 use crate::{
-    Agent, AgentEvent, Context, Decision, Error, InputContent, Message, PendingCall, Role, Run,
-    StopReason, Storage, Usage,
+    Agent, AgentEvent, Context, Decision, Error, InputContent, Message, Role, Run, StopReason,
+    Storage, ToolCall, Usage,
 };
 
 /// One conversation, driven one turn at a time.
@@ -263,7 +263,7 @@ impl<S: Storage> Conversation<S> {
     /// A run that paused on [`crate::Decision::Ask`] leaves its calls here,
     /// and so does one a hook or the token budget stopped before its tools
     /// ran. Empty when nothing waits.
-    pub async fn pending(&mut self) -> Result<Vec<PendingCall>, Error> {
+    pub async fn pending(&mut self) -> Result<Vec<ToolCall>, Error> {
         let stored = self
             .storage
             .load()
@@ -307,7 +307,7 @@ impl<S: Storage> Conversation<S> {
     /// Fails when no call is waiting, and as [`Conversation::send`] does.
     pub async fn resume(
         &mut self,
-        decide: impl FnMut(&PendingCall) -> Decision + Send,
+        decide: impl FnMut(&ToolCall) -> Decision + Send,
     ) -> Result<Run, Error> {
         self.resume_with(&Context::new(), decide).await
     }
@@ -316,7 +316,7 @@ impl<S: Storage> Conversation<S> {
     pub async fn resume_with(
         &mut self,
         cx: &Context,
-        decide: impl FnMut(&PendingCall) -> Decision + Send,
+        decide: impl FnMut(&ToolCall) -> Decision + Send,
     ) -> Result<Run, Error> {
         self.resume_run(cx, decide, None).await
     }
@@ -325,7 +325,7 @@ impl<S: Storage> Conversation<S> {
     /// does.
     pub async fn resume_streaming(
         &mut self,
-        decide: impl FnMut(&PendingCall) -> Decision + Send,
+        decide: impl FnMut(&ToolCall) -> Decision + Send,
         on_event: impl FnMut(AgentEvent) + Send,
     ) -> Result<Run, Error> {
         self.resume_streaming_with(&Context::new(), decide, on_event)
@@ -336,7 +336,7 @@ impl<S: Storage> Conversation<S> {
     pub async fn resume_streaming_with(
         &mut self,
         cx: &Context,
-        decide: impl FnMut(&PendingCall) -> Decision + Send,
+        decide: impl FnMut(&ToolCall) -> Decision + Send,
         mut on_event: impl FnMut(AgentEvent) + Send,
     ) -> Result<Run, Error> {
         self.resume_run(cx, decide, Some(&mut on_event)).await
@@ -345,7 +345,7 @@ impl<S: Storage> Conversation<S> {
     async fn resume_run(
         &mut self,
         cx: &Context,
-        mut decide: impl FnMut(&PendingCall) -> Decision + Send,
+        mut decide: impl FnMut(&ToolCall) -> Decision + Send,
         mut sink: Option<EventSink<'_>>,
     ) -> Result<Run, Error> {
         let stored = self
@@ -554,7 +554,7 @@ impl<S: Storage> Conversation<S> {
 }
 
 /// The calls of the last model turn that have no result yet.
-fn unanswered(messages: &[Message]) -> Vec<PendingCall> {
+fn unanswered(messages: &[Message]) -> Vec<ToolCall> {
     let mut answered = Vec::new();
     for message in messages.iter().rev() {
         if message.role == Role::Tool {
@@ -573,7 +573,7 @@ fn unanswered(messages: &[Message]) -> Vec<PendingCall> {
                     id,
                     name,
                     arguments,
-                } if !answered.contains(&id.as_str()) => Some(PendingCall {
+                } if !answered.contains(&id.as_str()) => Some(ToolCall {
                     id: id.clone(),
                     name: name.clone(),
                     arguments: arguments.clone(),
