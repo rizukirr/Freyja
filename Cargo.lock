@@ -229,7 +229,7 @@ dependencies = [
 
 [[package]]
 name = "freyja"
-version = "0.5.2"
+version = "0.5.3"
 dependencies = [
  "dotenvy",
  "freyja-macros",
@@ -244,7 +244,7 @@ dependencies = [
 
 [[package]]
 name = "freyja-macros"
-version = "0.5.2"
+version = "0.5.3"
 dependencies = [
  "proc-macro2",
  "quote",

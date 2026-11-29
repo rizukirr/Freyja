@@ -4,6 +4,10 @@ Notable changes per release. Freyja is pre-1.0, so a minor version may break.
 
 ## Unreleased
 
+## 0.5.3 - 2026-11-29
+
+An agent can now use another agent as a tool, and the inner run's tokens count in the outer one. Nothing written for 0.5.2 breaks.
+
 ### Added
 
 - **`Agent::into_tool`, which lets one agent call another.** The calling model passes a `task`, the inner agent runs it with no history, and its answer is the tool result. The inner run's tokens count in the outer run's usage and token budget. `Tool` gains `call_metered`, with a default, so a tool of your own that calls a model can report its tokens too. A wrapper around another tool should forward it.
