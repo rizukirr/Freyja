@@ -3,7 +3,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 /// A provider-neutral generation response.
+///
+/// More fields may be added later.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct GenerateResponse {
     /// Provider-assigned response id.
     pub id: String,
@@ -71,10 +74,27 @@ impl GenerateResponse {
             content,
         }
     }
+
+    /// A response with `status` and `content`, for tests and models of your
+    /// own. `id` and `model` start empty, `usage` and `provider_metadata`
+    /// unset. Set the public fields to change them.
+    pub fn new(status: ResponseStatus, content: Vec<OutputContent>) -> Self {
+        Self {
+            id: String::new(),
+            model: String::new(),
+            status,
+            content,
+            usage: None,
+            provider_metadata: None,
+        }
+    }
 }
 
 /// Why a response ended.
+///
+/// More variants may be added later.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub enum ResponseStatus {
     /// Finished normally.
     Completed,
@@ -89,7 +109,10 @@ pub enum ResponseStatus {
 }
 
 /// One part of what the model produced.
+///
+/// More variants may be added later.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub enum OutputContent {
     /// Generated text.
     Text(String),
@@ -112,7 +135,10 @@ pub enum OutputContent {
 }
 
 /// Token accounting for one request.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+///
+/// More fields may be added later.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct Usage {
     /// Prompt tokens.
     pub input_tokens: u64,
@@ -120,6 +146,18 @@ pub struct Usage {
     pub output_tokens: u64,
     /// Total billed tokens.
     pub total_tokens: u64,
+}
+
+impl Usage {
+    /// Counts for one request, with `total_tokens` set to their sum.
+    /// Overwrite the field when a provider reports another total.
+    pub fn new(input_tokens: u64, output_tokens: u64) -> Self {
+        Self {
+            input_tokens,
+            output_tokens,
+            total_tokens: input_tokens + output_tokens,
+        }
+    }
 }
 
 #[cfg(test)]

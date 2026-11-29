@@ -48,29 +48,18 @@ impl Tool for Act {
     fn call_metered<'a>(&'a self, arguments: &'a str, cx: &'a Context) -> MeteredFuture<'a> {
         Box::pin(async move {
             let result = self.call(arguments, cx).await;
-            let usage = (self.tokens > 0).then_some(Usage {
-                input_tokens: self.tokens,
-                output_tokens: 0,
-                total_tokens: self.tokens,
-            });
+            let usage = (self.tokens > 0).then_some(Usage::new(self.tokens, 0));
             (result, usage)
         })
     }
 }
 
 fn response(status: ResponseStatus, content: Vec<OutputContent>, total: u64) -> GenerateResponse {
-    GenerateResponse {
-        id: "r".into(),
-        model: "scripted".into(),
-        status,
-        content,
-        usage: (total > 0).then_some(Usage {
-            input_tokens: total,
-            output_tokens: 0,
-            total_tokens: total,
-        }),
-        provider_metadata: None,
-    }
+    let mut response = GenerateResponse::new(status, content);
+    response.id = "r".into();
+    response.model = "scripted".into();
+    response.usage = (total > 0).then_some(Usage::new(total, 0));
+    response
 }
 
 fn call(id: &str, name: &str, arguments: &str) -> OutputContent {

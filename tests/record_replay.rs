@@ -24,18 +24,12 @@ fn path(name: &str) -> PathBuf {
 }
 
 fn response(status: ResponseStatus, content: Vec<OutputContent>) -> GenerateResponse {
-    GenerateResponse {
-        id: "r".into(),
-        model: "scripted".into(),
-        status,
-        content,
-        usage: Some(Usage {
-            input_tokens: 10,
-            output_tokens: 5,
-            total_tokens: 15,
-        }),
-        provider_metadata: Some(json!({ "region": "test" })),
-    }
+    let mut response = GenerateResponse::new(status, content);
+    response.id = "r".into();
+    response.model = "scripted".into();
+    response.usage = Some(Usage::new(10, 5));
+    response.provider_metadata = Some(json!({ "region": "test" }));
+    response
 }
 
 /// A tool call, then an answer that reports usage.

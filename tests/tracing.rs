@@ -81,17 +81,15 @@ impl Recorder {
 fn script() -> ScriptedModel {
     ScriptedModel::new()
         .tool_call("add", json!({"a": 1, "b": 2}))
-        .respond(GenerateResponse {
-            id: "r".into(),
-            model: "scripted".into(),
-            status: ResponseStatus::Completed,
-            content: vec![OutputContent::Text("3".into())],
-            usage: Some(Usage {
-                input_tokens: 10,
-                output_tokens: 2,
-                total_tokens: 12,
-            }),
-            provider_metadata: None,
+        .respond({
+            let mut response = GenerateResponse::new(
+                ResponseStatus::Completed,
+                vec![OutputContent::Text("3".into())],
+            );
+            response.id = "r".into();
+            response.model = "scripted".into();
+            response.usage = Some(Usage::new(10, 2));
+            response
         })
 }
 

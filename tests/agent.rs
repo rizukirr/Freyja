@@ -1029,18 +1029,11 @@ fn every_send_can_be_spawned() {
 }
 
 fn used(total: u64, status: ResponseStatus, content: Vec<OutputContent>) -> GenerateResponse {
-    GenerateResponse {
-        id: "scripted".into(),
-        model: "scripted".into(),
-        status,
-        content,
-        usage: Some(Usage {
-            input_tokens: total,
-            output_tokens: 0,
-            total_tokens: total,
-        }),
-        provider_metadata: None,
-    }
+    let mut response = GenerateResponse::new(status, content);
+    response.id = "scripted".into();
+    response.model = "scripted".into();
+    response.usage = Some(Usage::new(total, 0));
+    response
 }
 
 fn call(name: &str, total: u64) -> GenerateResponse {

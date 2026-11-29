@@ -52,14 +52,10 @@ impl Model for Scripted {
 }
 
 fn response(status: ResponseStatus, content: Vec<OutputContent>) -> GenerateResponse {
-    GenerateResponse {
-        id: "r".into(),
-        model: "scripted".into(),
-        status,
-        content,
-        usage: None,
-        provider_metadata: None,
-    }
+    let mut response = GenerateResponse::new(status, content);
+    response.id = "r".into();
+    response.model = "scripted".into();
+    response
 }
 
 fn tool_call_then_answer() -> Vec<GenerateResponse> {

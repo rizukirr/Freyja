@@ -9,22 +9,15 @@ use serde_json::json;
 use std::sync::Arc;
 
 fn usage(total: u64) -> Usage {
-    Usage {
-        input_tokens: total,
-        output_tokens: 0,
-        total_tokens: total,
-    }
+    Usage::new(total, 0)
 }
 
 fn response(total: u64, status: ResponseStatus, content: OutputContent) -> GenerateResponse {
-    GenerateResponse {
-        id: "r".into(),
-        model: "scripted".into(),
-        status,
-        content: vec![content],
-        usage: Some(usage(total)),
-        provider_metadata: None,
-    }
+    let mut response = GenerateResponse::new(status, vec![content]);
+    response.id = "r".into();
+    response.model = "scripted".into();
+    response.usage = Some(usage(total));
+    response
 }
 
 fn call(name: &str, total: u64, arguments: serde_json::Value) -> GenerateResponse {

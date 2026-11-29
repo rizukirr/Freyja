@@ -54,7 +54,10 @@ pub struct Agent {
 ///
 /// The transcript is not here: sending a turn extends the caller's storage in
 /// place.
+///
+/// More fields may be added later.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct Run {
     /// The final assistant text, empty when the loop ended without one.
     pub answer: String,

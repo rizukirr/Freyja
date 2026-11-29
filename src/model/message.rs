@@ -71,7 +71,10 @@ pub enum Role {
 }
 
 /// One part of a conversation turn sent to the model.
+///
+/// More variants may be added later.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[non_exhaustive]
 pub enum InputContent {
     /// Plain text.
     Text(String),
@@ -101,8 +104,11 @@ pub enum InputContent {
 }
 
 /// How much internal reasoning the model should spend before answering.
+///
+/// More levels may be added later.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
+#[non_exhaustive]
 pub enum ReasoningEffort {
     /// No internal reasoning.
     None,
