@@ -501,9 +501,9 @@ Check `Context`'s read method name in `src/model/tools.rs` and use it in place o
 - Modify: `CHANGELOG.md`
 - Modify: `README.md`
 
-- [ ] Step 1: In `CHANGELOG.md`, under `## Unreleased`, add a blank line, `### Added`, a blank line, and this bullet on one line: "- **`Agent::into_tool`, which lets one agent call another.** The calling model passes a `task`, the inner agent runs it with no history, and its answer is the tool result. The inner run's tokens count in the outer run's usage and token budget. `Tool` gains `call_metered`, with a default, so a tool of your own that calls a model can report its tokens too. A wrapper around another tool should forward it."
-- [ ] Step 2: In `README.md`, in the line starting "**Phase 4, orchestration.**", keep the existing sentences that describe the phase and add "Started. `Agent::into_tool` lets one agent call another, with the inner run's tokens counted in the outer one. Handoff, workflow primitives, propagated cancellation and pause and resume are not built." Rewrite the line so it reads like the Phase 3 and Phase 5 lines: the bold label, then "Started.", then what ships, then what does not.
-- [ ] Step 3: Commit both files as "Document agents as tools".
+- [x] Step 1: In `CHANGELOG.md`, under `## Unreleased`, add a blank line, `### Added`, a blank line, and this bullet on one line: "- **`Agent::into_tool`, which lets one agent call another.** The calling model passes a `task`, the inner agent runs it with no history, and its answer is the tool result. The inner run's tokens count in the outer run's usage and token budget. `Tool` gains `call_metered`, with a default, so a tool of your own that calls a model can report its tokens too. A wrapper around another tool should forward it."
+- [x] Step 2: In `README.md`, in the line starting "**Phase 4, orchestration.**", keep the existing sentences that describe the phase and add "Started. `Agent::into_tool` lets one agent call another, with the inner run's tokens counted in the outer one. Handoff, workflow primitives, propagated cancellation and pause and resume are not built." Rewrite the line so it reads like the Phase 3 and Phase 5 lines: the bold label, then "Started.", then what ships, then what does not.
+- [x] Step 3: Commit both files as "Document agents as tools".
 
 ### Task 3: Website pages (WEB) → verify: in WEB, `npm test` and `npm run build` exit 0, `grep -c into_tool docs/building-an-agent.md` is at least 1 and `grep -c call_metered docs/reference/tools.md` is at least 1
 
