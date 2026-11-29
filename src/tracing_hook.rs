@@ -1,6 +1,6 @@
 //! A ready-made hook that reports every call as a `tracing` event.
 
-use crate::{Context, Flow, GenerateResponse, Hook};
+use crate::{Context, Flow, GenerateResponse, Hook, ToolCall};
 use std::time::Duration;
 
 /// A [`Hook`] that emits one `tracing` event per model call and per tool
@@ -64,21 +64,14 @@ impl Hook for Tracing {
         Flow::Continue
     }
 
-    fn after_tool(
-        &self,
-        name: &str,
-        arguments: &str,
-        output: &str,
-        elapsed: Duration,
-        _cx: &Context,
-    ) -> Flow {
+    fn after_tool(&self, call: &ToolCall, output: &str, elapsed: Duration, _cx: &Context) -> Flow {
         let elapsed_ms = elapsed.as_millis() as u64;
         tracing::info!(
             target: "freyja",
-            tool = name,
+            tool = call.name,
             elapsed_ms,
             output_bytes = output.len(),
-            arguments = self.content.then_some(arguments),
+            arguments = self.content.then_some(call.arguments.as_str()),
             output = self.content.then_some(output),
             "tool call"
         );

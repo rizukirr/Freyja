@@ -169,7 +169,7 @@ async fn a_refused_tool_call_is_still_an_event() {
 
     let run = Agent::new(script())
         .tool(add)
-        .guard(|_name, _arguments, _cx| Decision::Deny("not today".into()))
+        .guard(|_call, _cx| Decision::Deny("not today".into()))
         .hook(Tracing::new())
         .ask("add 1 and 2")
         .await

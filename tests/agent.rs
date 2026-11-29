@@ -11,8 +11,8 @@ use freyja::testing::ScriptedModel;
 use freyja::{
     Agent, AgentEvent, Client, Context, Decision, Dialect, EndpointConfig, GenerateRequest,
     GenerateResponse, InMemoryStorage, Message, OutputContent, ReasoningEffort, ResponseStatus,
-    Role, StopReason, Storage, StorageFuture, StreamEvent, Tool, ToolChoice, ToolDefinition,
-    ToolError, ToolFuture, Usage, Window, tool,
+    Role, StopReason, Storage, StorageFuture, StreamEvent, Tool, ToolCall, ToolChoice,
+    ToolDefinition, ToolError, ToolFuture, Usage, Window, tool,
 };
 use serde_json::json;
 use std::sync::Arc;
@@ -459,7 +459,7 @@ async fn a_runtime_named_tool_is_dispatched_by_its_name() {
 }
 
 /// Allows a call only when the run carries a [`UserId`].
-fn needs_a_user(_name: &str, _arguments: &str, cx: &Context) -> Decision {
+fn needs_a_user(_call: &ToolCall, cx: &Context) -> Decision {
     match cx.get::<UserId>() {
         Some(_) => Decision::Allow,
         None => Decision::Deny("no user on this run".to_string()),
@@ -472,7 +472,7 @@ async fn a_denial_reaches_the_model_as_a_tool_result() {
     let agent =
         Agent::new(client(base))
             .tool(add)
-            .guard(|name: &str, _arguments: &str, _cx: &Context| match name {
+            .guard(|call: &ToolCall, _cx: &Context| match call.name.as_str() {
                 "add" => Decision::Deny("arithmetic is off limits".to_string()),
                 _ => Decision::Allow,
             });
@@ -499,7 +499,7 @@ async fn a_denied_tool_never_runs() {
         .tool(Counter {
             calls: Arc::clone(&calls),
         })
-        .guard(|_name: &str, _arguments: &str, _cx: &Context| {
+        .guard(|_call: &ToolCall, _cx: &Context| {
             Decision::Deny("nothing counts today".to_string())
         });
 
@@ -557,8 +557,8 @@ async fn the_guard_reads_the_context() {
 }
 
 /// Refuses a call on its argument content alone, ignoring name and context.
-fn refuses_ninety_nine(_name: &str, arguments: &str, _cx: &Context) -> Decision {
-    if arguments.contains(r#""a":99"#) {
+fn refuses_ninety_nine(call: &ToolCall, _cx: &Context) -> Decision {
+    if call.arguments.contains(r#""a":99"#) {
         Decision::Deny("99 is reserved".to_string())
     } else {
         Decision::Allow
@@ -612,7 +612,7 @@ async fn the_guard_sees_a_name_no_tool_answers_to() {
     let agent =
         Agent::new(client(base))
             .tool(add)
-            .guard(|name: &str, _arguments: &str, _cx: &Context| match name {
+            .guard(|call: &ToolCall, _cx: &Context| match call.name.as_str() {
                 "ghost" => Decision::Deny("no such thing".to_string()),
                 _ => Decision::Allow,
             });

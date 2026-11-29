@@ -24,7 +24,7 @@ use std::sync::Arc;
 const MAX_CONCURRENT_TOOL_CALLS: usize = 8;
 
 /// The closure an [`Agent`] consults before running a tool.
-type GuardFn = dyn Fn(&str, &str, &Context) -> Decision + Send + Sync;
+type GuardFn = dyn Fn(&ToolCall, &Context) -> Decision + Send + Sync;
 
 /// Runs the tool-calling loop against a set of tools.
 ///
@@ -140,16 +140,32 @@ pub enum Decision {
     Ask,
 }
 
-/// A tool call the model asked for that has no result yet.
+/// A tool call the model asked for. The guard and hooks see it, and `Conversation::pending` lists the ones still waiting.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
-pub struct PendingCall {
+pub struct ToolCall {
     /// The call's correlation id.
     pub id: String,
     /// The tool's name.
     pub name: String,
     /// The model's raw JSON arguments.
     pub arguments: String,
+}
+
+impl ToolCall {
+    /// A call with `id`, tool `name` and raw JSON `arguments`, for testing a
+    /// guard or a hook.
+    pub fn new(
+        id: impl Into<String>,
+        name: impl Into<String>,
+        arguments: impl Into<String>,
+    ) -> Self {
+        Self {
+            id: id.into(),
+            name: name.into(),
+            arguments: arguments.into(),
+        }
+    }
 }
 
 impl Agent {
@@ -316,8 +332,7 @@ impl Agent {
 
     /// Sets a guard consulted before every tool call.
     ///
-    /// It receives the tool name, the model's raw JSON arguments, and the run
-    /// context. Returning [`Decision::Deny`] stops the call and sends the
+    /// It receives the requested [`ToolCall`] and the run context. Returning [`Decision::Deny`] stops the call and sends the
     /// reason to the model instead of running anything.
     ///
     /// The guard sees every requested name, including names registered through
@@ -327,7 +342,7 @@ impl Agent {
     /// of the boxed-future machinery.
     pub fn guard(
         mut self,
-        guard: impl Fn(&str, &str, &Context) -> Decision + Send + Sync + 'static,
+        guard: impl Fn(&ToolCall, &Context) -> Decision + Send + Sync + 'static,
     ) -> Self {
         self.guard = Some(Arc::new(guard));
         self
@@ -550,9 +565,9 @@ impl Agent {
             }
 
             // Owned, so the futures below do not borrow `response`.
-            let calls: Vec<PendingCall> = response
+            let calls: Vec<ToolCall> = response
                 .tool_calls()
-                .map(|(id, name, arguments)| PendingCall {
+                .map(|(id, name, arguments)| ToolCall {
                     id: id.to_string(),
                     name: name.to_string(),
                     arguments: arguments.to_string(),
@@ -606,10 +621,10 @@ impl Agent {
     }
 
     /// The guard's answer for one call, `Allow` when there is no guard.
-    pub(crate) fn decide(&self, call: &PendingCall, cx: &Context) -> Decision {
-        self.guard.as_ref().map_or(Decision::Allow, |guard| {
-            guard(&call.name, &call.arguments, cx)
-        })
+    pub(crate) fn decide(&self, call: &ToolCall, cx: &Context) -> Decision {
+        self.guard
+            .as_ref()
+            .map_or(Decision::Allow, |guard| guard(call, cx))
     }
 
     /// Runs one turn's calls, concurrently and in order, and returns their
@@ -617,7 +632,7 @@ impl Agent {
     /// call, why it may not run.
     pub(crate) async fn run_calls(
         &self,
-        calls: &[PendingCall],
+        calls: &[ToolCall],
         denials: Vec<Option<String>>,
         cx: &Context,
         usage: &mut Usage,
@@ -637,7 +652,7 @@ impl Agent {
         let pending: Vec<_> = calls
             .iter()
             .zip(denials)
-            .map(|(call, denial)| self.dispatch(&call.name, &call.arguments, denial, cx))
+            .map(|(call, denial)| self.dispatch(call, denial, cx))
             .collect();
         let outputs: Vec<(String, Option<String>, Option<Usage>)> =
             futures_util::stream::iter(pending)
@@ -768,25 +783,27 @@ impl Agent {
     /// a tool without passing it.
     async fn dispatch(
         &self,
-        name: &str,
-        arguments: &str,
+        call: &ToolCall,
         denial: Option<String>,
         cx: &Context,
     ) -> (String, Option<String>, Option<Usage>) {
+        let ToolCall {
+            name, arguments, ..
+        } = call;
         if let Some(reason) = denial {
             let output = format!("denied: {reason}");
             let stop = crate::hook::first_stop(&self.hooks, |hook| {
-                hook.after_tool(name, arguments, &output, std::time::Duration::ZERO, cx)
+                hook.after_tool(call, &output, std::time::Duration::ZERO, cx)
             });
             return (output, stop, None);
         }
         if let Some(reason) =
-            crate::hook::first_stop(&self.hooks, |hook| hook.before_tool(name, arguments, cx))
+            crate::hook::first_stop(&self.hooks, |hook| hook.before_tool(call, cx))
         {
             return (format!("stopped: {reason}"), Some(reason), None);
         }
         let started = std::time::Instant::now();
-        let (output, usage) = match self.tools.iter().find(|tool| tool.name() == name) {
+        let (output, usage) = match self.tools.iter().find(|tool| tool.name() == name.as_str()) {
             Some(tool) => {
                 let (result, usage) = tool.call_metered(arguments, cx).await;
                 (
@@ -798,7 +815,7 @@ impl Agent {
         };
         let elapsed = started.elapsed();
         let stop = crate::hook::first_stop(&self.hooks, |hook| {
-            hook.after_tool(name, arguments, &output, elapsed, cx)
+            hook.after_tool(call, &output, elapsed, cx)
         });
         (output, stop, usage)
     }
@@ -806,7 +823,7 @@ impl Agent {
 
 #[cfg(test)]
 mod tests {
-    use super::Agent;
+    use super::{Agent, ToolCall};
     use crate::{Client, Context, Decision, Dialect, Tool, ToolDefinition, ToolFuture};
 
     struct Add;
@@ -880,8 +897,8 @@ mod tests {
 
     #[test]
     fn a_guard_is_stored_and_callable() {
-        let agent = Agent::new(client()).guard(|name, _arguments, _cx| {
-            if name == "wipe" {
+        let agent = Agent::new(client()).guard(|call, _cx| {
+            if call.name == "wipe" {
                 Decision::Deny("no".to_string())
             } else {
                 Decision::Allow
@@ -889,7 +906,13 @@ mod tests {
         });
         let guard = agent.guard.as_ref().expect("a guard was set");
         let cx = Context::new();
-        assert_eq!(guard("wipe", "{}", &cx), Decision::Deny("no".to_string()));
-        assert_eq!(guard("add", "{}", &cx), Decision::Allow);
+        assert_eq!(
+            guard(&ToolCall::new("1", "wipe", "{}"), &cx),
+            Decision::Deny("no".to_string())
+        );
+        assert_eq!(
+            guard(&ToolCall::new("2", "add", "{}"), &cx),
+            Decision::Allow
+        );
     }
 }
