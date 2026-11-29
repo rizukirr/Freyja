@@ -4,7 +4,13 @@ Notable changes per release. Freyja is pre-1.0, so a minor version may break.
 
 ## Unreleased
 
-Code written for 0.5 breaks in one place: `Decision` has a new `Ask` variant and is `#[non_exhaustive]`, so a match on it needs a trailing `_` arm.
+Upgrading from 0.5:
+
+- `Decision` has `Ask` and is `#[non_exhaustive]`, so a match on it needs a trailing `_` arm.
+- The guard takes `&ToolCall` instead of a name and arguments, so it reads `call.name` and `call.arguments`.
+- `Hook::before_tool` and `Hook::after_tool` take `&ToolCall` instead of a name and arguments.
+- `Run`, `Usage`, `GenerateRequest`, `GenerateResponse`, `InputContent`, `OutputContent`, `ResponseStatus` and `ReasoningEffort` are `#[non_exhaustive]`, so a match needs a trailing `_` arm, and struct literals use `Usage::new` and `GenerateResponse::new`.
+- `#[tool]` sends a returned string as text, not as JSON.
 
 ### Added
 
@@ -13,6 +19,10 @@ Code written for 0.5 breaks in one place: `Decision` has a new `Ask` variant and
 ### Changed
 
 - **`Decision` is `#[non_exhaustive]` and has `Ask`.**
+- **The guard takes a `&ToolCall`.** It receives the requested call and the run context in place of the tool name and the raw arguments.
+- **`Hook::before_tool` and `Hook::after_tool` take a `&ToolCall`.** They receive the call in place of the tool name and the raw arguments, and `after_tool` keeps its output and elapsed time.
+- **Eight result and request types are `#[non_exhaustive]`.** `Run`, `Usage`, `GenerateRequest`, `GenerateResponse`, `InputContent`, `OutputContent`, `ResponseStatus` and `ReasoningEffort` can gain fields or variants, so a match needs a trailing `_` arm, and `Usage::new` and `GenerateResponse::new` build the two structs.
+- **A `#[tool]` function that returns a string sends the text itself.** The model receives the string, not a JSON string with quotes and escapes.
 
 ## 0.5.3 - 2026-11-29
 
