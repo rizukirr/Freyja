@@ -4,9 +4,18 @@ Notable changes per release. Freyja is pre-1.0, so a minor version may break.
 
 ## Unreleased
 
+## 0.5.2 - 2026-11-29
+
+Record a real run once and replay it in tests. The documentation moves to https://rizukirr.github.io/freyja-web/, and the crate docs and examples lead with `Agent`. Nothing written for 0.5.1 breaks.
+
 ### Added
 
 - **`freyja::testing::Recorder` saves a real run, and `ScriptedModel::replay` plays it back.** A test runs on answers a real model gave, with no network and no key. The file is JSON Lines with a version header, and `GenerateResponse`, `ResponseStatus`, `OutputContent` and `Usage` now implement `Serialize` and `Deserialize`.
+
+### Changed
+
+- **The documentation lives in its own repository and website.** The `docs/` directory is gone from this repository and from the published crate, and the README links point to https://rizukirr.github.io/freyja-web/docs/.
+- **Crate docs and examples lead with `Agent`.** `client.generate` and the other low-level `Client` calls appear only in the examples that are about them, each saying so, and on the website's "Calling the model directly" page. No API changed.
 
 ## 0.5.1 - 2026-11-28
 
