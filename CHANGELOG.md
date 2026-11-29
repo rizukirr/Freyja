@@ -4,6 +4,10 @@ Notable changes per release. Freyja is pre-1.0, so a minor version may break.
 
 ## Unreleased
 
+## 0.6.0 - 2026-11-29
+
+A run can now pause for a person to approve a tool and resume later. This release also makes three API changes at once, so code written for 0.5 needs updating in the places below.
+
 Upgrading from 0.5:
 
 - `Decision` has `Ask` and is `#[non_exhaustive]`, so a match on it needs a trailing `_` arm.
