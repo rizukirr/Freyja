@@ -6,11 +6,18 @@ use std::fmt;
 use std::future::Future;
 use std::pin::Pin;
 
+use super::Usage;
+
 /// The future returned by a tool call.
 ///
 /// Borrows the tool, its arguments and the run context, so a spawned task must
 /// own all three, clone the `Arc<dyn Tool>` and the argument string first.
 pub type ToolFuture<'a> = Pin<Box<dyn Future<Output = Result<String, ToolError>> + Send + 'a>>;
+
+/// The future returned by [`Tool::call_metered`]: what the call returned, and
+/// the tokens it spent on model calls of its own, if any.
+pub type MeteredFuture<'a> =
+    Pin<Box<dyn Future<Output = (Result<String, ToolError>, Option<Usage>)> + Send + 'a>>;
 
 /// A function the model may call.
 ///
@@ -26,7 +33,7 @@ pub type ToolFuture<'a> = Pin<Box<dyn Future<Output = Result<String, ToolError>>
 /// wraps as readily as a concrete type:
 ///
 /// ```
-/// use freyja::{Context, Tool, ToolDefinition, ToolError, ToolFuture};
+/// use freyja::{Context, MeteredFuture, Tool, ToolDefinition, ToolError, ToolFuture};
 /// use std::sync::Arc;
 /// use std::time::Duration;
 ///
@@ -56,6 +63,17 @@ pub type ToolFuture<'a> = Pin<Box<dyn Future<Output = Result<String, ToolError>>
 ///                 })
 ///         })
 ///     }
+///
+///     fn call_metered<'a>(&'a self, arguments: &'a str, cx: &'a Context) -> MeteredFuture<'a> {
+///         Box::pin(async move {
+///             tokio::time::timeout(self.budget, self.inner.call_metered(arguments, cx))
+///                 .await
+///                 .unwrap_or_else(|_| {
+///                     let error = format!("timed out after {:?}", self.budget);
+///                     (Err(ToolError::Execution(error)), None)
+///                 })
+///         })
+///     }
 /// }
 ///
 /// # struct Slow;
@@ -71,6 +89,8 @@ pub type ToolFuture<'a> = Pin<Box<dyn Future<Output = Result<String, ToolError>>
 /// # assert_tool(&Timeout { inner: erased, budget: Duration::from_secs(5) });
 /// # assert_tool(&Timeout { inner: Arc::new(Slow), budget: Duration::from_secs(5) });
 /// ```
+///
+/// A wrapper forwards `call_metered` too, so the tokens of a wrapped tool that calls a model are still counted.
 ///
 /// A timed-out call reaches the model as `error: timed out after …`, the same
 /// channel every other tool failure uses, so it can react rather than the run
@@ -89,6 +109,20 @@ pub trait Tool: Send + Sync {
 
     /// Runs the tool against the model's JSON arguments.
     fn call<'a>(&'a self, arguments: &'a str, cx: &'a Context) -> ToolFuture<'a>;
+
+    /// Runs the tool and also reports the tokens it spent on model calls of
+    /// its own.
+    ///
+    /// This is what [`crate::Agent`] calls. The default runs [`Tool::call`]
+    /// and reports nothing, which is right for a tool that calls no model.
+    /// Override it in a tool that does, and the usage is added to the run's
+    /// [`Run::usage`](crate::Run::usage) and counted against its
+    /// [`token_budget`](crate::Agent::token_budget). A wrapper around another
+    /// tool must forward this method as well as `call`, or the wrapped tool's
+    /// tokens are not counted.
+    fn call_metered<'a>(&'a self, arguments: &'a str, cx: &'a Context) -> MeteredFuture<'a> {
+        Box::pin(async move { (self.call(arguments, cx).await, None) })
+    }
 }
 
 /// An error encountered while running a [`Tool`].

@@ -98,6 +98,7 @@
 #![deny(missing_docs)]
 
 mod agent;
+mod agent_tool;
 mod builtin;
 mod client;
 mod conversation;
@@ -123,6 +124,7 @@ mod tracing_hook;
 mod transport;
 
 pub use agent::{Agent, AgentEvent, Decision, Run, StopReason};
+pub use agent_tool::AgentTool;
 pub use builtin::{HeuristicCounter, InMemoryStorage, JsonlStorage};
 pub use client::Client;
 pub use conversation::{Compact, Conversation};
@@ -135,9 +137,9 @@ pub use helper::{window_by_groups, window_by_tokens};
 pub use hook::{Flow, Hook};
 pub use memory::{Memory, MemoryError, MemoryFuture, State, Summarize, Window};
 pub use model::{
-    Context, GenerateRequest, GenerateResponse, InputContent, Message, OutputContent,
-    ReasoningEffort, ResponseFormat, ResponseStatus, Role, Tool, ToolChoice, ToolDefinition,
-    ToolError, ToolFuture, Usage, strict_schema,
+    Context, GenerateRequest, GenerateResponse, InputContent, Message, MeteredFuture,
+    OutputContent, ReasoningEffort, ResponseFormat, ResponseStatus, Role, Tool, ToolChoice,
+    ToolDefinition, ToolError, ToolFuture, Usage, strict_schema,
 };
 pub use provider::{Model, ModelFuture};
 pub use storage::{Storage, StorageError, StorageFuture};
