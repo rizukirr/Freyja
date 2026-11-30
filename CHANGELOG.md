@@ -4,6 +4,10 @@ Notable changes per release. Freyja is pre-1.0, so a minor version may break.
 
 ## Unreleased
 
+## 0.6.2 - 2026-11-30
+
+One token budget can now cap a whole request, helpers and team members included. Nothing written for 0.6.1 breaks.
+
 ### Added
 
 - **`Budget`, one token budget for a whole request.** Insert it into the run's `Context`, and the agent, its `into_tool` helpers, `Team` members and resumed runs all charge it. A run stops with `StopReason::OverBudget` before its next model call once it is spent, so calls already in progress can pass it but no new one starts. Kept across requests, it is a running cap per user. A per-agent `token_budget` still applies.
