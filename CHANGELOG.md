@@ -4,6 +4,10 @@ Notable changes per release. Freyja is pre-1.0, so a minor version may break.
 
 ## Unreleased
 
+## 0.6.1 - 2026-11-30
+
+Agents can now hand a conversation to each other. Nothing written for 0.6.0 breaks.
+
 ### Added
 
 - **`Team`, so agents can hand a conversation to each other.** Each member gets a `transfer_to_<name>` tool for every other member. When it is called, the named agent continues the same `send` on the full history under its own prompt and tools, and later messages go to it, even after a restart. `Run::agent` names the agent that answered, streaming reports `AgentEvent::Handoff`, and more than three handoffs in one send stop with `StopReason::HandedOff`.
