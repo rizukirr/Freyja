@@ -418,7 +418,7 @@ impl<S: Storage> Conversation<S> {
                 .await
                 .map_err(|error| self.agent.storage_error(format!("storage load: {error}")))?;
             let mut history = self.recall(stored).await?;
-            crate::repair::repair(&mut history);
+            super::repair::repair(&mut history);
             let before = history.len();
             let run = self
                 .agent
@@ -477,7 +477,7 @@ impl<S: Storage> Conversation<S> {
         // history alone deletes a trailing unanswered call one step before the
         // caller supplies the answer that would have made it valid, which is
         // exactly the human-in-the-loop tool approval shape.
-        crate::repair::repair(&mut history);
+        super::repair::repair(&mut history);
 
         // `repair` only removes content and never reorders, and the turn was
         // pushed last, so it is still last and still equal unless the repair

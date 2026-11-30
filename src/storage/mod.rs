@@ -1,5 +1,11 @@
 //! The contract a conversation's memory implements.
 
+mod jsonl;
+mod memory;
+
+pub use jsonl::JsonlStorage;
+pub use memory::InMemoryStorage;
+
 use crate::Message;
 use serde_json::Value;
 use std::future::Future;
