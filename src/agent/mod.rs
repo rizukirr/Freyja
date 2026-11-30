@@ -1,5 +1,6 @@
 //! Driving the tool-calling loop.
 
+mod budget;
 mod conversation;
 mod hook;
 pub(crate) mod repair;
@@ -9,6 +10,7 @@ mod tool;
 #[cfg(feature = "tracing")]
 mod tracing;
 
+pub use budget::Budget;
 pub use conversation::{Compact, Conversation};
 pub use hook::{Flow, Hook};
 pub use team::Team;
@@ -321,7 +323,9 @@ impl Agent {
     /// and when tools take the run over, those tools have run and no further
     /// model call is made. A call that reports no usage counts as
     /// zero. Each run starts from zero, so a conversation's second message
-    /// has the whole budget again. Unset, a run has no budget.
+    /// has the whole budget again. Unset, a run has no budget. A
+    /// [`crate::Budget`] in the context applies as well, and the smaller stops
+    /// the run.
     pub fn token_budget(mut self, tokens: u64) -> Self {
         self.token_budget = Some(tokens);
         self

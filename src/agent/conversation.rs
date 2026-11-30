@@ -502,7 +502,7 @@ impl<S: Storage> Conversation<S> {
             if let Some(reason) = tool_stop {
                 return Ok(stopped(StopReason::Stopped(reason)));
             }
-            if self.agent.over_budget(usage.total_tokens) {
+            if self.agent.over_budget(usage.total_tokens, cx) {
                 return Ok(stopped(StopReason::OverBudget));
             }
             if let Some(to) = transfer {
