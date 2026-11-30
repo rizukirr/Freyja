@@ -1,4 +1,4 @@
-use super::{Agent, AgentEvent, Budget, Decision, Run, StopReason, ToolCall};
+use super::{Agent, AgentEvent, Budget, Cancel, Decision, Run, StopReason, ToolCall};
 use crate::{
     Context, Error, GenerateRequest, GenerateResponse, Message, OutputContent, ResponseStatus,
     ToolChoice, Usage,
@@ -150,6 +150,14 @@ impl Agent {
                 break;
             }
 
+            if let Some(reason) = cx.get::<Cancel>().and_then(Cancel::reason) {
+                if self.system.is_some() {
+                    request.messages.remove(0);
+                }
+                stop = StopReason::Stopped(reason);
+                break;
+            }
+
             if let Some(reason) =
                 super::hook::first_stop(&self.hooks, |hook| hook.before_model(&request, cx))
             {
@@ -161,9 +169,32 @@ impl Agent {
             }
             let started = std::time::Instant::now();
 
-            let response = match sink.as_deref_mut() {
-                Some(sink) => self.stream_turn(&request, sink).await,
-                None => self.model.generate(&request).await,
+            let call = async {
+                match sink.as_deref_mut() {
+                    Some(sink) => self.stream_turn(&request, sink).await,
+                    None => self.model.generate(&request).await,
+                }
+            };
+            // Raced against the signal, so a cancelled request does not wait
+            // for a long generation to end. The dropped call spends nothing
+            // the run can count.
+            let response = match cx.get::<Cancel>() {
+                Some(cancel) => {
+                    let cancelled = cancel.cancelled();
+                    match futures_util::future::select(
+                        std::pin::pin!(call),
+                        std::pin::pin!(cancelled),
+                    )
+                    .await
+                    {
+                        futures_util::future::Either::Left((response, _)) => Some(response),
+                        futures_util::future::Either::Right((reason, _)) => {
+                            stop = StopReason::Stopped(reason);
+                            None
+                        }
+                    }
+                }
+                None => Some(call.await),
             };
 
             if self.system.is_some() {
@@ -171,8 +202,9 @@ impl Agent {
             }
 
             let response = match response {
-                Ok(response) => response,
-                Err(error) => {
+                None => break,
+                Some(Ok(response)) => response,
+                Some(Err(error)) => {
                     *messages = core::mem::take(&mut request.messages);
                     messages.truncate(original_len);
                     return Err(error);
@@ -421,6 +453,9 @@ impl Agent {
         if let Some(reason) =
             super::hook::first_stop(&self.hooks, |hook| hook.before_tool(call, cx))
         {
+            return (format!("stopped: {reason}"), Some(reason), None);
+        }
+        if let Some(reason) = cx.get::<Cancel>().and_then(Cancel::reason) {
             return (format!("stopped: {reason}"), Some(reason), None);
         }
         let started = std::time::Instant::now();
