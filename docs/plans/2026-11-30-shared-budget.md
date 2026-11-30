@@ -22,7 +22,7 @@
 - Modify: `src/agent/run.rs`
 - Modify: `src/lib.rs`
 
-- [ ] Step 1: Create `src/agent/budget.rs`:
+- [x] Step 1: Create `src/agent/budget.rs`:
 
 ```rust
 //! A token budget shared by every agent run that carries it in its context.
@@ -103,11 +103,11 @@ impl Budget {
 
 Add `mod budget;` and `pub use budget::Budget;` in `src/agent/mod.rs`, and `Budget` to the `pub use agent::{...}` list in `src/lib.rs`. Mention the shared `Budget` in one sentence in the `Agent::token_budget` doc comment.
 
-- [ ] Step 2: In `src/agent/run.rs`'s `run_inner`, before the `before_model` hooks of each turn, if `cx.get::<Budget>()` is spent, take the system message off as the hook-stop path does, set `stop = StopReason::OverBudget` and break. After a call's usage is summed, if the response has usage and the context has a budget, `charge` it. Make both existing `over_budget` checks also stop when the context's budget is spent, for example by giving `over_budget` the context: `fn over_budget(&self, total: u64, cx: &Context) -> bool` returning true when the agent's own budget is reached or the shared one is spent, and update its callers, including `src/agent/conversation.rs` if it calls it (add that file to this task's changes if so).
+- [x] Step 2: In `src/agent/run.rs`'s `run_inner`, before the `before_model` hooks of each turn, if `cx.get::<Budget>()` is spent, take the system message off as the hook-stop path does, set `stop = StopReason::OverBudget` and break. After a call's usage is summed, if the response has usage and the context has a budget, `charge` it. Make both existing `over_budget` checks also stop when the context's budget is spent, for example by giving `over_budget` the context: `fn over_budget(&self, total: u64, cx: &Context) -> bool` returning true when the agent's own budget is reached or the shared one is spent, and update its callers, including `src/agent/conversation.rs` if it calls it (add that file to this task's changes if so).
 
-- [ ] Step 3: Create `tests/budget.rs` covering spec goals 2 to 7 over `ScriptedModel` with `Usage::new` and `GenerateResponse::new`, plus one test that the existing behaviour holds with no budget. For a helper, use `Agent::into_tool` with the same context through `send_with`. For a team, use `Team`. For resume, use a guard returning `Decision::Ask`.
+- [x] Step 3: Create `tests/budget.rs` covering spec goals 2 to 7 over `ScriptedModel` with `Usage::new` and `GenerateResponse::new`, plus one test that the existing behaviour holds with no budget. For a helper, use `Agent::into_tool` with the same context through `send_with`. For a team, use `Team`. For resume, use a guard returning `Decision::Ask`.
 
-- [ ] Step 4: Run all checks. Commit as "A token budget shared by every run in a request".
+- [x] Step 4: Run all checks. Commit as "A token budget shared by every run in a request".
 
 ### Task 2: Changelog and roadmap (REPO) → verify: `grep -l Budget CHANGELOG.md` finds the file
 
