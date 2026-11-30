@@ -98,55 +98,44 @@
 #![deny(missing_docs)]
 
 mod agent;
-mod agent_tool;
-mod builtin;
 mod client;
-mod conversation;
-mod counter;
 pub mod dialect;
 pub mod endpoint;
 pub mod error;
 #[cfg(test)]
 mod fixtures;
-mod helper;
-mod hook;
 mod memory;
 pub mod model;
 mod provider;
-mod repair;
 mod storage;
 /// Types and utilities for consuming streaming provider responses.
 pub mod stream;
-mod summarize;
 pub mod testing;
-#[cfg(feature = "tracing")]
-mod tracing_hook;
 mod transport;
 
-pub use agent::{Agent, AgentEvent, Decision, Run, StopReason, ToolCall};
-pub use agent_tool::AgentTool;
-pub use builtin::{HeuristicCounter, InMemoryStorage, JsonlStorage};
+#[cfg(feature = "tracing")]
+pub use agent::Tracing;
+pub use agent::{
+    Agent, AgentEvent, AgentTool, Compact, Conversation, Decision, Flow, Hook, Run, StopReason,
+    ToolCall,
+};
 pub use client::Client;
-pub use conversation::{Compact, Conversation};
-pub use counter::TokenCounter;
 pub use dialect::Dialect;
 pub use endpoint::{Auth, EndpointConfig, EndpointPreset, TokenLimitField};
 pub use error::{BODY_IN_MESSAGE, Error, MAX_RETRY_AFTER, TransportError};
 pub use freyja_macros::tool;
-pub use helper::{window_by_groups, window_by_tokens};
-pub use hook::{Flow, Hook};
-pub use memory::{Memory, MemoryError, MemoryFuture, State, Summarize, Window};
+pub use memory::{
+    HeuristicCounter, Memory, MemoryError, MemoryFuture, State, Summarize, Summarizer,
+    TokenCounter, Window, window_by_groups, window_by_tokens,
+};
 pub use model::{
     Context, GenerateRequest, GenerateResponse, InputContent, Message, MeteredFuture,
     OutputContent, ReasoningEffort, ResponseFormat, ResponseStatus, Role, Tool, ToolChoice,
     ToolDefinition, ToolError, ToolFuture, Usage, strict_schema,
 };
 pub use provider::{Model, ModelFuture};
-pub use storage::{Storage, StorageError, StorageFuture};
+pub use storage::{InMemoryStorage, JsonlStorage, Storage, StorageError, StorageFuture};
 pub use stream::{EventStream, StreamEvent};
-pub use summarize::Summarizer;
-#[cfg(feature = "tracing")]
-pub use tracing_hook::Tracing;
 
 /// Private dependencies used by generated code.
 #[doc(hidden)]

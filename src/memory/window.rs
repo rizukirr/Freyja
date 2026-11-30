@@ -1,6 +1,10 @@
 //! Deciding which part of a transcript reaches the model.
+//!
+//! [`Window`] is the memory that applies the rules, and [`window_by_groups`] and [`window_by_tokens`] are the same rules for a backend to apply or ignore.
 
+use super::{Memory, MemoryFuture, SUMMARY_KEY, State, Summarizer};
 use crate::{InputContent, Message, Role, TokenCounter};
+use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
 /// Splits a transcript into the spans that must be evicted as one unit.
@@ -283,12 +287,243 @@ pub(crate) fn cut_by_tokens(
     from
 }
 
+/// Heads the summary message, so the model reads it as an account of what
+/// came before rather than as something the user just said.
+const SUMMARY_PREFIX: &str = "Summary of the earlier conversation:
+
+";
+
+/// Sends only the most recent part of a conversation, plus pinned turns.
+///
+/// A group is a message, except that an assistant turn requesting tools and
+/// the results answering it are one group, so an exchange costs two groups
+/// without tools and three with them. Pinned turns (`System` and
+/// `Developer`) are always sent.
+pub struct Window {
+    rule: Rule,
+}
+
+enum Rule {
+    Groups(usize),
+    Tokens {
+        budget: usize,
+        counter: Box<dyn TokenCounter + Sync>,
+    },
+}
+
+/// Hand-written because a boxed counter is not `Debug`. The budget is the
+/// part worth printing.
+impl std::fmt::Debug for Window {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match &self.rule {
+            Rule::Groups(groups) => formatter.debug_tuple("Window::last").field(groups).finish(),
+            Rule::Tokens { budget, .. } => formatter
+                .debug_struct("Window::tokens")
+                .field("budget", budget)
+                .finish_non_exhaustive(),
+        }
+    }
+}
+
+impl Window {
+    /// The last `n` turns, plus pinned turns.
+    ///
+    /// A turn is one message, except that a tool call and the results
+    /// answering it count as one, so a window never splits them. The rule is
+    /// [`crate::window_by_groups`].
+    pub fn last(keep: usize) -> Self {
+        Self {
+            rule: Rule::Groups(keep),
+        }
+    }
+
+    /// The most recent turn groups fitting an estimated token `budget`. The
+    /// rule is [`crate::window_by_tokens`].
+    ///
+    /// The budget covers the stored conversation only. The agent's system
+    /// instruction and every tool schema are added after it, and the reply
+    /// comes on top, so subtract all three from the model's context limit and
+    /// leave a margin, since [`crate::HeuristicCounter`] undercounts code and
+    /// JSON.
+    pub fn tokens(budget: usize, counter: impl TokenCounter + Sync + 'static) -> Self {
+        Self {
+            rule: Rule::Tokens {
+                budget,
+                counter: Box::new(counter),
+            },
+        }
+    }
+
+    /// Summarizes what this window drops instead of losing it.
+    pub fn summarize(self, summarizer: Summarizer) -> Summarize {
+        Summarize {
+            window: self,
+            summarizer,
+        }
+    }
+
+    fn apply(&self, messages: &[Message]) -> Vec<Message> {
+        match &self.rule {
+            Rule::Groups(keep) => window_by_groups(messages, *keep),
+            Rule::Tokens { budget, counter } => {
+                window_by_tokens(messages, *budget, counter.as_ref())
+            }
+        }
+    }
+
+    /// How many leading groups the window must drop, and the deeper cut at
+    /// half the window a new summary is made at, so one summary serves
+    /// several sends.
+    fn cuts(&self, pinned: &[&Message], groups: &[&[Message]]) -> (usize, usize) {
+        match &self.rule {
+            Rule::Groups(keep) => (
+                cut_by_groups(groups, *keep),
+                cut_by_groups(groups, keep.div_ceil(2)),
+            ),
+            Rule::Tokens { budget, counter } => (
+                cut_by_tokens(pinned, groups, *budget, counter.as_ref()),
+                cut_by_tokens(pinned, groups, budget / 2, counter.as_ref()),
+            ),
+        }
+    }
+}
+
+impl Memory for Window {
+    fn recall<'a>(
+        &'a self,
+        messages: &'a [Message],
+        _state: &'a mut State<'_>,
+    ) -> MemoryFuture<'a, Vec<Message>> {
+        Box::pin(async move { Ok(self.apply(messages)) })
+    }
+}
+
+/// A [`Window`] that sends a summary of what it drops.
+///
+/// Built by [`Window::summarize`]. Each summary is one extra model call, so
+/// it is made at half the window, which leaves room for several sends, and
+/// reused until the window needs to drop more than it covers. A new summary
+/// is built from the raw turns, never from the previous summary. If the
+/// summarizing call fails, the plain window is sent and the conversation
+/// carries on.
+///
+/// The summary goes in as one user message after the pinned turns and before
+/// the turns still in view. It is kept in the conversation's state slot, so a
+/// backend that persists state reuses it after a restart.
+#[derive(Debug)]
+pub struct Summarize {
+    window: Window,
+    summarizer: Summarizer,
+}
+
+/// What is kept under [`SUMMARY_KEY`]: the summary, and how many leading
+/// groups it stands for. Turns are only appended, so the same count means
+/// the same turns.
+#[derive(Serialize, Deserialize)]
+struct Cached {
+    covers: usize,
+    text: String,
+}
+
+/// The non-pinned messages in the first `covers` groups. Pinned turns are
+/// kept, not summarized.
+fn older(groups: &[&[Message]], covers: usize) -> Vec<Message> {
+    groups[..covers]
+        .iter()
+        .flat_map(|group| group.iter())
+        .filter(|message| !matches!(message.role, Role::System | Role::Developer))
+        .cloned()
+        .collect()
+}
+
+impl Summarize {
+    /// The stored summary, if there is one that still fits the conversation.
+    /// One claiming more groups than are held came from somewhere else, such
+    /// as a stale file, and is ignored.
+    async fn stored(&self, state: &mut State<'_>, groups: usize) -> Option<Cached> {
+        let value = state.get(SUMMARY_KEY).await.ok().flatten()?;
+        serde_json::from_value::<Cached>(value)
+            .ok()
+            .filter(|cached| cached.covers <= groups)
+    }
+}
+
+impl Memory for Summarize {
+    fn recall<'a>(
+        &'a self,
+        messages: &'a [Message],
+        state: &'a mut State<'_>,
+    ) -> MemoryFuture<'a, Vec<Message>> {
+        Box::pin(async move {
+            let (pinned, groups) = split(messages);
+            let (needed, deeper) = self.window.cuts(&pinned, &groups);
+
+            let cached = self
+                .stored(state, groups.len())
+                .await
+                .filter(|cached| cached.covers >= needed);
+            let (from, text) = match cached {
+                Some(cached) => (cached.covers, cached.text),
+                None if needed == 0 => return Ok(self.window.apply(messages)),
+                None => match self.summarizer.summarize(&older(&groups, deeper)).await {
+                    Ok(text) => {
+                        let record = Cached {
+                            covers: deeper,
+                            text: text.clone(),
+                        };
+                        // A summary that fails to store is made again on a
+                        // later send, which costs a call and loses nothing.
+                        if let Ok(value) = serde_json::to_value(&record) {
+                            let _ = state.set(SUMMARY_KEY, value).await;
+                        }
+                        (deeper, text)
+                    }
+                    // A summary improves on the window and is never a
+                    // condition for it.
+                    Err(_) => return Ok(self.window.apply(messages)),
+                },
+            };
+
+            let kept: usize = groups[from..].iter().map(|group| group.len()).sum();
+            let mut sent = reassemble(pinned, &groups, from);
+            sent.insert(
+                sent.len() - kept,
+                Message::text(Role::User, format!("{SUMMARY_PREFIX}{text}")),
+            );
+            Ok(sent)
+        })
+    }
+
+    fn compact<'a>(
+        &'a self,
+        messages: &'a [Message],
+        state: &'a mut State<'_>,
+        keep: Option<usize>,
+    ) -> MemoryFuture<'a, ()> {
+        Box::pin(async move {
+            let (pinned, groups) = split(messages);
+            let covers = match keep {
+                Some(keep) => groups.len().saturating_sub(keep),
+                None => self.window.cuts(&pinned, &groups).1,
+            };
+            if covers == 0 {
+                return Ok(());
+            }
+            let text = self.summarizer.summarize(&older(&groups, covers)).await?;
+            state
+                .set(SUMMARY_KEY, serde_json::to_value(Cached { covers, text })?)
+                .await?;
+            Ok(())
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{window_by_groups, window_by_tokens};
     use crate::TokenCounter;
+    use crate::agent::repair::repair;
     use crate::fixtures::call;
-    use crate::repair::repair;
     use crate::{HeuristicCounter, InputContent, Message, Role};
 
     fn tool_conversation() -> Vec<Message> {
