@@ -117,9 +117,9 @@ Add `mod budget;` and `pub use budget::Budget;` in `src/agent/mod.rs`, and `Budg
 - Modify: `CHANGELOG.md`
 - Modify: `README.md`
 
-- [ ] Step 1: Under `## Unreleased`, add a blank line, `### Added`, a blank line, and one bullet on one line: "- **`Budget`, one token budget for a whole request.** Insert it into the run's `Context`, and the agent, its `into_tool` helpers, `Team` members and resumed runs all charge it. A run stops with `StopReason::OverBudget` before its next model call once it is spent, so calls already in progress can pass it but no new one starts. Kept across requests, it is a running cap per user. A per-agent `token_budget` still applies."
-- [ ] Step 2: In `README.md`'s Phase 4 line, change "propagated cancellation and budgets" to "propagated cancellation", and add after the `Team` sentence "A `Budget` in the context caps the tokens of a whole request, helpers and team members included."
-- [ ] Step 3: Commit as "Document the shared budget".
+- [x] Step 1: Under `## Unreleased`, add a blank line, `### Added`, a blank line, and one bullet on one line: "- **`Budget`, one token budget for a whole request.** Insert it into the run's `Context`, and the agent, its `into_tool` helpers, `Team` members and resumed runs all charge it. A run stops with `StopReason::OverBudget` before its next model call once it is spent, so calls already in progress can pass it but no new one starts. Kept across requests, it is a running cap per user. A per-agent `token_budget` still applies."
+- [x] Step 2: In `README.md`'s Phase 4 line, change "propagated cancellation and budgets" to "propagated cancellation", and add after the `Team` sentence "A `Budget` in the context caps the tokens of a whole request, helpers and team members included."
+- [x] Step 3: Commit as "Document the shared budget".
 
 ### Task 3: Website (WEB) → verify: `npm test` and `npm run build` exit 0, `grep -c "Budget" docs/guides/observability.md` is at least 1, and `grep -c "Budget" docs/guides/multi-agent.md` is at least 1
 
