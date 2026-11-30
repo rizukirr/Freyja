@@ -1,4 +1,4 @@
-use super::{Agent, AgentEvent, Decision, Run, StopReason, ToolCall};
+use super::{Agent, AgentEvent, Budget, Decision, Run, StopReason, ToolCall};
 use crate::{
     Context, Error, GenerateRequest, GenerateResponse, Message, OutputContent, ResponseStatus,
     ToolChoice, Usage,
@@ -142,6 +142,14 @@ impl Agent {
                     .insert(0, Message::text(crate::Role::System, system.clone()));
             }
 
+            if cx.get::<Budget>().is_some_and(Budget::is_spent) {
+                if self.system.is_some() {
+                    request.messages.remove(0);
+                }
+                stop = StopReason::OverBudget;
+                break;
+            }
+
             if let Some(reason) =
                 super::hook::first_stop(&self.hooks, |hook| hook.before_model(&request, cx))
             {
@@ -176,6 +184,9 @@ impl Agent {
                 usage.input_tokens += turn_usage.input_tokens;
                 usage.output_tokens += turn_usage.output_tokens;
                 usage.total_tokens += turn_usage.total_tokens;
+                if let Some(budget) = cx.get::<Budget>() {
+                    budget.charge(&turn_usage);
+                }
             }
 
             let refusal = response.content.iter().find_map(|content| match content {
@@ -194,7 +205,7 @@ impl Agent {
                 break;
             }
 
-            if self.over_budget(usage.total_tokens) {
+            if self.over_budget(usage.total_tokens, cx) {
                 answer = response.output_text();
                 stop = StopReason::OverBudget;
                 break;
@@ -264,7 +275,7 @@ impl Agent {
 
             // Tools that call a model spend too, so the budget is checked
             // again before the next request.
-            if self.over_budget(usage.total_tokens) {
+            if self.over_budget(usage.total_tokens, cx) {
                 answer = response.output_text();
                 stop = StopReason::OverBudget;
                 break;
@@ -288,9 +299,11 @@ impl Agent {
         })
     }
 
-    /// Whether `total` tokens reach the budget, when one is set.
-    pub(crate) fn over_budget(&self, total: u64) -> bool {
+    /// Whether `total` tokens reach this agent's budget, or the budget shared
+    /// through `cx` is spent.
+    pub(crate) fn over_budget(&self, total: u64, cx: &Context) -> bool {
         self.token_budget.is_some_and(|budget| total >= budget)
+            || cx.get::<Budget>().is_some_and(Budget::is_spent)
     }
 
     /// The member named by the first allowed `transfer_to_<name>` call, when

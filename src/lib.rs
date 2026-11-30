@@ -116,8 +116,8 @@ mod transport;
 #[cfg(feature = "tracing")]
 pub use agent::Tracing;
 pub use agent::{
-    Agent, AgentEvent, AgentTool, Compact, Conversation, Decision, Flow, Hook, Run, StopReason,
-    Team, ToolCall,
+    Agent, AgentEvent, AgentTool, Budget, Compact, Conversation, Decision, Flow, Hook, Run,
+    StopReason, Team, ToolCall,
 };
 pub use client::Client;
 pub use dialect::Dialect;
