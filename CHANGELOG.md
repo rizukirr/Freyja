@@ -4,6 +4,10 @@ Notable changes per release. Freyja is pre-1.0, so a minor version may break.
 
 ## Unreleased
 
+### Added
+
+- **`Team`, so agents can hand a conversation to each other.** Each member gets a `transfer_to_<name>` tool for every other member. When it is called, the named agent continues the same `send` on the full history under its own prompt and tools, and later messages go to it, even after a restart. `Run::agent` names the agent that answered, streaming reports `AgentEvent::Handoff`, and more than three handoffs in one send stop with `StopReason::HandedOff`.
+
 ## 0.6.0 - 2026-11-29
 
 A run can now pause for a person to approve a tool and resume later. This release also makes three API changes at once, so code written for 0.5 needs updating in the places below.
