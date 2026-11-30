@@ -1,4 +1,4 @@
-use super::{Agent, AgentEvent, Decision, EventSink, Run, StopReason, ToolCall};
+use super::{Agent, AgentEvent, Decision, Run, StopReason, ToolCall};
 use crate::{
     Context, Error, GenerateRequest, GenerateResponse, Message, OutputContent, ResponseStatus,
     ToolChoice, Usage,
@@ -25,7 +25,7 @@ impl Agent {
         &self,
         messages: &mut Vec<Message>,
         cx: &Context,
-        sink: Option<EventSink<'_>>,
+        sink: Option<&mut (dyn FnMut(AgentEvent) + Send + '_)>,
     ) -> Result<Run, Error> {
         let zero = Usage {
             input_tokens: 0,
@@ -110,7 +110,7 @@ impl Agent {
         &self,
         messages: &mut Vec<Message>,
         cx: &Context,
-        mut sink: Option<EventSink<'_>>,
+        mut sink: Option<&mut (dyn FnMut(AgentEvent) + Send + '_)>,
         spent: Usage,
         resumed: bool,
     ) -> Result<Run, Error> {
@@ -251,7 +251,8 @@ impl Agent {
                     Decision::Deny(reason) => Some(reason),
                     _ => None,
                 })
-                .collect();
+                .collect::<Vec<Option<String>>>();
+            let transfer = self.transfer_target(&calls, &denials);
             let (results, tool_stop) = self
                 .run_calls(&calls, denials, cx, &mut usage, sink.as_deref_mut())
                 .await;
@@ -268,6 +269,12 @@ impl Agent {
                 stop = StopReason::OverBudget;
                 break;
             }
+
+            if let Some(to) = transfer {
+                answer = response.output_text();
+                stop = StopReason::HandedOff(to);
+                break;
+            }
         }
 
         *messages = core::mem::take(&mut request.messages);
@@ -277,12 +284,27 @@ impl Agent {
             stop,
             usage,
             turns,
+            agent: None,
         })
     }
 
     /// Whether `total` tokens reach the budget, when one is set.
     pub(crate) fn over_budget(&self, total: u64) -> bool {
         self.token_budget.is_some_and(|budget| total >= budget)
+    }
+
+    /// The member named by the first allowed `transfer_to_<name>` call, when
+    /// the team gave this agent that transfer.
+    pub(crate) fn transfer_target(
+        &self,
+        calls: &[ToolCall],
+        denials: &[Option<String>],
+    ) -> Option<String> {
+        calls.iter().zip(denials).find_map(|(call, denial)| {
+            let name = call.name.strip_prefix("transfer_to_")?;
+            (denial.is_none() && self.transfers.iter().any(|member| member == name))
+                .then(|| name.to_string())
+        })
     }
 
     /// The guard's answer for one call, `Allow` when there is no guard.
