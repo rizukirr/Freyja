@@ -1,6 +1,7 @@
 //! Driving the tool-calling loop.
 
 mod budget;
+mod cancel;
 mod conversation;
 mod hook;
 pub(crate) mod repair;
@@ -11,6 +12,7 @@ mod tool;
 mod tracing;
 
 pub use budget::Budget;
+pub use cancel::Cancel;
 pub use conversation::{Compact, Conversation};
 pub use hook::{Flow, Hook};
 pub use team::Team;
@@ -122,7 +124,8 @@ pub enum StopReason {
     Incomplete,
     /// The provider reported a failed or unmodelled status.
     Failed,
-    /// A [`crate::Hook`] ended the run, for the reason it gave.
+    /// A [`crate::Hook`] ended the run, or a [`crate::Cancel`] in the
+    /// context was tripped, for the reason it gave.
     Stopped(String),
     /// The run's summed `total_tokens` reached the budget set with
     /// [`Agent::token_budget`].
