@@ -130,7 +130,7 @@ Add `mod budget;` and `pub use budget::Budget;` in `src/agent/mod.rs`, and `Budg
 - Modify: `docs/guides/multi-agent.md`
 - Modify: `docs/guides/agents.md`
 
-- [ ] Step 1: Read the three pages and REPO's `src/agent/budget.rs`.
-- [ ] Step 2: In `observability.md`, under the tokens section, add `### A budget for a whole request` with the `Budget::tokens`, `cx.insert(budget.clone())`, `send_with` example, how it differs from `token_budget`, the in-flight limit, the per-user running cap, and `charge` for a tool that calls a model itself.
-- [ ] Step 3: In `multi-agent.md`, where helper and team budgets are discussed, add a paragraph saying a shared `Budget` caps the whole request across helpers and members, linking the observability section. In `agents.md`, where `token_budget` is described, add one sentence linking it.
-- [ ] Step 4: Run `npm test` and `npm run build`. Commit as "Document the shared budget".
+- [x] Step 1: Read the three pages and REPO's `src/agent/budget.rs`.
+- [x] Step 2: In `observability.md`, under the tokens section, add `### A budget for a whole request` with the `Budget::tokens`, `cx.insert(budget.clone())`, `send_with` example, how it differs from `token_budget`, the in-flight limit, the per-user running cap, and `charge` for a tool that calls a model itself.
+- [x] Step 3: In `multi-agent.md`, where helper and team budgets are discussed, add a paragraph saying a shared `Budget` caps the whole request across helpers and members, linking the observability section. In `agents.md`, where `token_budget` is described, add one sentence linking it.
+- [x] Step 4: Run `npm test` and `npm run build`. Commit as "Document the shared budget".
