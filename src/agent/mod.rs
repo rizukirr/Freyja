@@ -4,12 +4,14 @@ mod conversation;
 mod hook;
 pub(crate) mod repair;
 mod run;
+mod team;
 mod tool;
 #[cfg(feature = "tracing")]
 mod tracing;
 
 pub use conversation::{Compact, Conversation};
 pub use hook::{Flow, Hook};
+pub use team::Team;
 pub use tool::AgentTool;
 #[cfg(feature = "tracing")]
 pub use tracing::Tracing;
@@ -46,6 +48,8 @@ pub struct Agent {
     system: Option<String>,
     memory: Option<Arc<dyn crate::Memory>>,
     token_budget: Option<u64>,
+    /// The members a team lets this agent hand the conversation to.
+    pub(crate) transfers: Vec<String>,
 }
 
 /// What one turn of a [`Conversation`] produced.
@@ -65,6 +69,8 @@ pub struct Run {
     pub usage: Usage,
     /// How many requests this run made.
     pub turns: usize,
+    /// The team member that gave the final answer, `None` outside a team.
+    pub agent: Option<String>,
 }
 
 /// One thing that happened during [`Conversation::send_streaming`], as it
@@ -90,10 +96,15 @@ pub enum AgentEvent {
         /// What the model will read.
         output: String,
     },
+    /// A team member handed the conversation to another, which is about to
+    /// continue the same send.
+    Handoff {
+        /// The member that handed over.
+        from: String,
+        /// The member that continues.
+        to: String,
+    },
 }
-
-/// Where a streaming run sends its events.
-pub(crate) type EventSink<'a> = &'a mut (dyn FnMut(AgentEvent) + Send);
 
 /// Why a [`Conversation`] turn stopped.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -117,6 +128,9 @@ pub enum StopReason {
     /// The guard answered [`Decision::Ask`]. The turn's tool calls wait for
     /// [`crate::Conversation::resume`].
     Paused,
+    /// More than three handoffs happened in one send. The next message goes
+    /// to the named agent.
+    HandedOff(String),
 }
 
 /// What a guard decided about one requested tool call.
@@ -182,6 +196,7 @@ impl Agent {
             system: None,
             memory: None,
             token_budget: None,
+            transfers: Vec::new(),
         }
     }
 

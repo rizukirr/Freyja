@@ -1,6 +1,5 @@
 //! One conversation, and the storage holding it.
 
-use crate::agent::EventSink;
 use crate::{
     Agent, AgentEvent, Context, Decision, Error, InputContent, Message, Role, Run, StopReason,
     Storage, ToolCall, Usage,
@@ -20,6 +19,16 @@ pub struct Conversation<S: Storage> {
     agent: Agent,
     storage: S,
     cache: std::collections::HashMap<String, serde_json::Value>,
+    team: Option<TeamPart>,
+}
+
+/// Handoffs one send may make before it stops with `HandedOff`.
+const MAX_HANDOFFS: usize = 3;
+
+/// The prepared members of a [`crate::Team`] and the one that starts.
+struct TeamPart {
+    members: Vec<(String, Agent)>,
+    start: String,
 }
 
 /// A summary made now rather than when the window needs one. Built by
@@ -55,7 +64,87 @@ impl<S: Storage> Conversation<S> {
             agent,
             storage,
             cache: std::collections::HashMap::new(),
+            team: None,
         }
+    }
+
+    pub(crate) fn with_team(members: Vec<(String, Agent)>, start: String, storage: S) -> Self {
+        let agent = member(&members, &start);
+        let mut chat = Self::new(agent, storage);
+        chat.team = Some(TeamPart { members, start });
+        chat
+    }
+
+    /// Points `self.agent` at the member `stored` says is active, and names
+    /// it. `None` outside a team.
+    fn activate(&mut self, stored: &[Message]) -> Option<String> {
+        let team = self.team.as_ref()?;
+        let name = active_member(stored, team);
+        self.agent = member(&team.members, &name);
+        Some(name)
+    }
+
+    /// Follows `HandedOff` stops, up to the limit, and sums the segments.
+    /// Returns `run` as it is outside a team.
+    async fn hand_off(
+        &mut self,
+        mut run: Run,
+        active: Option<String>,
+        cx: &Context,
+        mut sink: Option<&mut (dyn FnMut(AgentEvent) + Send + '_)>,
+    ) -> Result<Run, Error> {
+        let Some(mut active) = active else {
+            return Ok(run);
+        };
+        let (mut usage, mut turns) = (run.usage, run.turns);
+        for _ in 0..MAX_HANDOFFS {
+            let StopReason::HandedOff(to) = run.stop.clone() else {
+                break;
+            };
+            if let Some(sink) = sink.as_deref_mut() {
+                sink(AgentEvent::Handoff {
+                    from: active.clone(),
+                    to: to.clone(),
+                });
+            }
+            if let Some(team) = &self.team {
+                self.agent = member(&team.members, &to);
+            }
+            active = to;
+            let stored = self
+                .storage
+                .load()
+                .await
+                .map_err(|error| self.agent.storage_error(format!("storage load: {error}")))?;
+            let mut history = self.recall(stored).await?;
+            super::repair::repair(&mut history);
+            let before = history.len();
+            let zero = Usage {
+                input_tokens: 0,
+                output_tokens: 0,
+                total_tokens: 0,
+            };
+            run = Agent::spanned(self.agent.run_inner(
+                &mut history,
+                cx,
+                sink.as_deref_mut(),
+                zero,
+                false,
+            ))
+            .await?;
+            self.storage
+                .append(history.split_off(before))
+                .await
+                .map_err(|error| self.agent.storage_error(format!("storage append: {error}")))?;
+            usage.input_tokens += run.usage.input_tokens;
+            usage.output_tokens += run.usage.output_tokens;
+            usage.total_tokens += run.usage.total_tokens;
+            turns += run.turns;
+        }
+        run.usage = usage;
+        run.turns = turns;
+        run.agent = Some(active);
+        Ok(run)
     }
 
     /// The backend holding this conversation.
@@ -346,13 +435,14 @@ impl<S: Storage> Conversation<S> {
         &mut self,
         cx: &Context,
         mut decide: impl FnMut(&ToolCall) -> Decision + Send,
-        mut sink: Option<EventSink<'_>>,
+        mut sink: Option<&mut (dyn FnMut(AgentEvent) + Send + '_)>,
     ) -> Result<Run, Error> {
         let stored = self
             .storage
             .load()
             .await
             .map_err(|error| self.agent.storage_error(format!("storage load: {error}")))?;
+        let active = self.activate(&stored);
         let calls = unanswered(&stored);
         if calls.is_empty() {
             return Err(self
@@ -382,15 +472,18 @@ impl<S: Storage> Conversation<S> {
             total_tokens: 0,
         };
         if waiting {
-            return Ok(Run {
+            let run = Run {
                 answer: String::new(),
                 stop: StopReason::Paused,
                 usage,
                 turns: 0,
-            });
+                agent: None,
+            };
+            return self.hand_off(run, active, cx, sink).await;
         }
 
-        Agent::spanned(async {
+        let transfer = self.agent.transfer_target(&calls, &denials);
+        let first = Agent::spanned(async {
             let (results, tool_stop) = self
                 .agent
                 .run_calls(&calls, denials, cx, &mut usage, sink.as_deref_mut())
@@ -404,12 +497,16 @@ impl<S: Storage> Conversation<S> {
                 stop,
                 usage,
                 turns: 0,
+                agent: None,
             };
             if let Some(reason) = tool_stop {
                 return Ok(stopped(StopReason::Stopped(reason)));
             }
             if self.agent.over_budget(usage.total_tokens) {
                 return Ok(stopped(StopReason::OverBudget));
+            }
+            if let Some(to) = transfer {
+                return Ok(stopped(StopReason::HandedOff(to)));
             }
 
             let stored = self
@@ -422,7 +519,7 @@ impl<S: Storage> Conversation<S> {
             let before = history.len();
             let run = self
                 .agent
-                .run_inner(&mut history, cx, sink, usage, true)
+                .run_inner(&mut history, cx, sink.as_deref_mut(), usage, true)
                 .await?;
             self.storage
                 .append(history.split_off(before))
@@ -430,7 +527,8 @@ impl<S: Storage> Conversation<S> {
                 .map_err(|error| self.agent.storage_error(format!("storage append: {error}")))?;
             Ok(run)
         })
-        .await
+        .await?;
+        self.hand_off(first, active, cx, sink).await
     }
 
     /// What the model sees of `stored`, after the agent's memory.
@@ -452,7 +550,7 @@ impl<S: Storage> Conversation<S> {
         &mut self,
         turn: Message,
         cx: &Context,
-        sink: Option<EventSink<'_>>,
+        mut sink: Option<&mut (dyn FnMut(AgentEvent) + Send + '_)>,
     ) -> Result<Run, Error> {
         // `turn` is held rather than pushed and forgotten: the append boundary
         // below cannot be an index into `history`, because `repair` may remove
@@ -463,6 +561,7 @@ impl<S: Storage> Conversation<S> {
             .await
             .map_err(|error| self.agent.storage_error(format!("storage load: {error}")))?;
 
+        let active = self.activate(&stored);
         let mut history = self.recall(stored).await?;
 
         history.push(turn.clone());
@@ -534,7 +633,10 @@ impl<S: Storage> Conversation<S> {
 
         let before = history.len();
 
-        let run = self.agent.run_loop(&mut history, cx, sink).await?;
+        let run = self
+            .agent
+            .run_loop(&mut history, cx, sink.as_deref_mut())
+            .await?;
 
         // The caller's turn is recorded whether or not `repair` kept it in the
         // request. `repair` never writes back, so content it drops from a
@@ -549,8 +651,49 @@ impl<S: Storage> Conversation<S> {
             .await
             .map_err(|error| self.agent.storage_error(format!("storage append: {error}")))?;
 
-        Ok(run)
+        self.hand_off(run, active, cx, sink).await
     }
+}
+
+/// The prepared member called `name`.
+fn member(members: &[(String, Agent)], name: &str) -> Agent {
+    members
+        .iter()
+        .find(|(member, _)| member == name)
+        .map(|(_, agent)| agent.clone())
+        .expect("the team holds every name it hands to")
+}
+
+/// The member the transcript last handed to, or the team's start. A handoff
+/// counts when its call's result is exactly `transferred to <name>`, which a
+/// denied or unanswered call never has.
+fn active_member(stored: &[Message], team: &TeamPart) -> String {
+    let answered = |id: &str, name: &str| {
+        stored.iter().any(|message| {
+            message.role == Role::Tool
+                && message.content.iter().any(|content| {
+                    matches!(content, InputContent::ToolResult { call_id, output, .. }
+                        if call_id == id && *output == format!("transferred to {name}"))
+                })
+        })
+    };
+    for message in stored.iter().rev() {
+        if message.role != Role::Assistant {
+            continue;
+        }
+        let handed = message.content.iter().find_map(|content| match content {
+            InputContent::ToolCall { id, name, .. } => {
+                let to = name.strip_prefix("transfer_to_")?;
+                let known = team.members.iter().any(|(member, _)| member == to);
+                (known && answered(id, to)).then(|| to.to_string())
+            }
+            _ => None,
+        });
+        if let Some(to) = handed {
+            return to;
+        }
+    }
+    team.start.clone()
 }
 
 /// The calls of the last model turn that have no result yet.

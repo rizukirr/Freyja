@@ -117,7 +117,7 @@ mod transport;
 pub use agent::Tracing;
 pub use agent::{
     Agent, AgentEvent, AgentTool, Compact, Conversation, Decision, Flow, Hook, Run, StopReason,
-    ToolCall,
+    Team, ToolCall,
 };
 pub use client::Client;
 pub use dialect::Dialect;
