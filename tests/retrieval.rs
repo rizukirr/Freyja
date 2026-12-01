@@ -1,0 +1,144 @@
+//! Search by meaning over an in-memory index, and the tool that offers it.
+
+use freyja::testing::ScriptedModel;
+use freyja::{
+    Agent, Budget, Context, Cost, EmbedFuture, EmbedRequest, Embedder, Embeddings,
+    GenerateResponse, Hit, Index, OutputContent, ResponseStatus, StopReason, Usage,
+};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+/// Puts each text on an axis per keyword, so meaning is predictable. Reads one
+/// token per input.
+#[derive(Default)]
+struct Keywords {
+    requests: AtomicUsize,
+}
+
+fn vector(text: &str) -> Vec<f32> {
+    let text = text.to_lowercase();
+    ["refund", "ship", "weather"]
+        .iter()
+        .map(|word| if text.contains(word) { 1.0 } else { 0.01 })
+        .collect()
+}
+
+impl Embedder for Keywords {
+    fn embed<'a>(&'a self, request: &'a EmbedRequest) -> EmbedFuture<'a> {
+        self.requests.fetch_add(1, Ordering::Relaxed);
+        Box::pin(async move {
+            Ok(Embeddings::new(
+                request.inputs.iter().map(|text| vector(text)).collect(),
+                Some(Usage::new(request.inputs.len() as u64, 0)),
+            ))
+        })
+    }
+}
+
+fn index() -> (Index, Arc<Keywords>) {
+    let embedder = Arc::new(Keywords::default());
+    (Index::new(embedder.clone(), "kw-1"), embedder)
+}
+
+#[tokio::test]
+async fn search_returns_the_closest_texts_first() {
+    let (index, _) = index();
+    index
+        .add([
+            "Refunds take five days.",
+            "We ship to the EU.",
+            "Sunny weather today.",
+        ])
+        .await
+        .unwrap();
+    let hits = index.search("when is my refund coming", 2).await.unwrap();
+
+    assert_eq!(hits.len(), 2);
+    assert_eq!(hits[0].text, "Refunds take five days.");
+    assert!(hits[0].score > hits[1].score);
+}
+
+#[tokio::test]
+async fn add_sends_a_hundred_texts_a_request_and_sums_usage() {
+    let (index, embedder) = index();
+    let usage = index
+        .add((0..250).map(|i| format!("text {i}")))
+        .await
+        .unwrap();
+
+    assert_eq!(index.len(), 250);
+    assert_eq!(embedder.requests.load(Ordering::Relaxed), 3);
+    assert_eq!(usage.unwrap().input_tokens, 250);
+}
+
+#[tokio::test]
+async fn an_empty_index_embeds_nothing() {
+    let (index, embedder) = index();
+    assert!(index.search("anything", 3).await.unwrap().is_empty());
+    assert_eq!(embedder.requests.load(Ordering::Relaxed), 0);
+}
+
+#[test]
+fn insert_and_search_vector_need_no_embedder_call() {
+    let (index, embedder) = index();
+    index.insert("about shipping", vec![0.0, 1.0, 0.0]);
+    index.insert("about refunds", vec![1.0, 0.0, 0.0]);
+    let hits = index.search_vector(&[0.9, 0.1, 0.0], 1);
+
+    assert_eq!(hits[0].text, "about refunds");
+    assert_eq!(hits[0], Hit::new("about refunds", hits[0].score));
+    assert_eq!(embedder.requests.load(Ordering::Relaxed), 0);
+}
+
+fn reply(content: OutputContent, status: ResponseStatus) -> GenerateResponse {
+    GenerateResponse::new(status, vec![content])
+}
+
+#[tokio::test]
+async fn an_agent_searches_through_the_tool_and_the_query_is_charged() {
+    let (index, _) = index();
+    let tool = index
+        .clone()
+        .into_tool("search_docs", "Searches the help docs", 1);
+    // Added after the tool was made, and still found by it.
+    index
+        .add(["Refunds take five days.", "We ship to the EU."])
+        .await
+        .unwrap();
+
+    let model = Arc::new(
+        ScriptedModel::new()
+            .respond(reply(
+                OutputContent::ToolCall {
+                    id: "1".into(),
+                    name: "search_docs".into(),
+                    arguments: r#"{"query":"refund time"}"#.into(),
+                },
+                ResponseStatus::RequiresAction,
+            ))
+            .respond(reply(
+                OutputContent::Text("Five days.".into()),
+                ResponseStatus::Completed,
+            )),
+    );
+    let budget = Budget::tokens(1_000);
+    let cost = Cost::per_million(0.0, 0.0).model("kw", 1_000_000.0, 0.0);
+    let mut cx = Context::new();
+    cx.insert(budget.clone());
+    cx.insert(cost.clone());
+
+    let run = Agent::new(model.clone())
+        .tool(tool)
+        .ask_with("how long do refunds take?", &cx)
+        .await
+        .unwrap();
+
+    assert_eq!(run.stop, StopReason::Answered);
+    assert_eq!(run.usage.input_tokens, 1);
+    assert_eq!(budget.spent(), 1);
+    assert!((cost.spent() - 1.0).abs() < 1e-9);
+    let second = &model.requests()[1];
+    let sent = format!("{:?}", second.messages.last().unwrap());
+    assert!(sent.contains("1. Refunds take five days."), "{sent}");
+    assert!(!sent.contains("ship"), "{sent}");
+}

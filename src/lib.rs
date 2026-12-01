@@ -107,6 +107,7 @@ mod fixtures;
 mod memory;
 pub mod model;
 mod provider;
+mod retrieval;
 mod storage;
 /// Types and utilities for consuming streaming provider responses.
 pub mod stream;
@@ -134,6 +135,7 @@ pub use model::{
     ToolChoice, ToolDefinition, ToolError, ToolFuture, Usage, cosine_similarity, strict_schema,
 };
 pub use provider::{Model, ModelFuture};
+pub use retrieval::{EmbedFuture, Embedder, Hit, Index, IndexTool};
 pub use storage::{InMemoryStorage, JsonlStorage, Storage, StorageError, StorageFuture};
 pub use stream::{EventStream, StreamEvent};
 

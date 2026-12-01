@@ -7,6 +7,8 @@ Notable changes per release. Freyja is pre-1.0, so a minor version may break.
 ### Added
 
 - **`Client::embed`, text into vectors.** An `EmbedRequest` names the model and the inputs, and `dimensions` asks for shorter vectors. OpenAI's dialects post to `/embeddings`, the format OpenAI-compatible servers share, and Gemini posts to `batchEmbedContents`. Anthropic has no embeddings API, so an Anthropic endpoint returns `Error::UnsupportedCapability` before anything is sent. `cosine_similarity` compares two vectors.
+- **`Index`, search by meaning.** `Index::new(embedder, model)` embeds texts with `add` and returns the closest ones to a query with `search`, closest first. `insert` and `search_vector` work with vectors made earlier, so an index can be rebuilt from saved vectors without embedding again. `Index::into_tool` offers the search to an agent, and the tokens spent embedding each query count in the run's usage and are charged to a `Budget` or `Cost` in the context. It lives in memory and compares the query with every text.
+- **`Embedder`, the trait `Client` implements for embeddings**, so an `Index` can run on a test double or a local model. `Embeddings::new` builds its answer, and `Hit::new` builds a result for a search of your own, such as one over a vector database.
 
 ## 0.6.3 - 2026-12-01
 
