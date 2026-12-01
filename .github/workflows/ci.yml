@@ -43,11 +43,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # macOS only off pull requests. Its free runners are few, and a pull
-        # request queued behind another one waited past GitHub's limit and was
-        # cancelled without running. Pushes to main and the release workflow
-        # still build and test on macOS.
-        os: ${{ github.event_name == 'pull_request' && fromJSON('["ubuntu-latest", "windows-latest"]') || fromJSON('["ubuntu-latest", "macos-latest", "windows-latest"]') }}
+        # No macOS here. Only one macOS job a run gets a runner, and a second
+        # one waits 15 minutes and is cancelled without running, so macOS is
+        # covered by the Test job alone, which compiles every target too.
+        os: [ubuntu-latest, windows-latest]
     steps:
       - uses: actions/checkout@v4
       - run: rustup update stable && rustup default stable
@@ -70,10 +69,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # macOS only off pull requests. Its free runners are few, and a pull
-        # request queued behind another one waited past GitHub's limit and was
-        # cancelled without running. Pushes to main and the release workflow
-        # still build and test on macOS.
+        # macOS only off pull requests, and only in this job. Only one macOS
+        # job a run gets a runner, and two open pull requests already ask for
+        # two. Pushes to main and the release workflow still test on macOS.
         os: ${{ github.event_name == 'pull_request' && fromJSON('["ubuntu-latest", "windows-latest"]') || fromJSON('["ubuntu-latest", "macos-latest", "windows-latest"]') }}
     steps:
       - uses: actions/checkout@v4
