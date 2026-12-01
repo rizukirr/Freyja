@@ -43,7 +43,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        # macOS only off pull requests. Its free runners are few, and a pull
+        # request queued behind another one waited past GitHub's limit and was
+        # cancelled without running. Pushes to main and the release workflow
+        # still build and test on macOS.
+        os: ${{ github.event_name == 'pull_request' && fromJSON('["ubuntu-latest", "windows-latest"]') || fromJSON('["ubuntu-latest", "macos-latest", "windows-latest"]') }}
     steps:
       - uses: actions/checkout@v4
       - run: rustup update stable && rustup default stable
@@ -66,7 +70,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        # macOS only off pull requests. Its free runners are few, and a pull
+        # request queued behind another one waited past GitHub's limit and was
+        # cancelled without running. Pushes to main and the release workflow
+        # still build and test on macOS.
+        os: ${{ github.event_name == 'pull_request' && fromJSON('["ubuntu-latest", "windows-latest"]') || fromJSON('["ubuntu-latest", "macos-latest", "windows-latest"]') }}
     steps:
       - uses: actions/checkout@v4
       - run: rustup update stable && rustup default stable
