@@ -79,7 +79,7 @@ async fn main() {
             }
         };
 
-        for content in &response.content {
+        for content in response.content.iter() {
             match content {
                 OutputContent::Text(text) => println!("assistant: {text}"),
                 OutputContent::Refusal(text) => eprintln!("refusal: {text}"),

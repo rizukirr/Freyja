@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::sync::Arc;
 
 /// A single conversation turn.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -7,12 +8,17 @@ pub struct Message {
     /// Who produced this turn.
     pub role: Role,
     /// The parts making up this turn.
-    pub content: Vec<InputContent>,
+    ///
+    /// Shared rather than owned, so cloning a message, which loading a
+    /// transcript and recalling it through a [`crate::Memory`] both do on
+    /// every send, copies a pointer instead of every string in it. Build one
+    /// from a `Vec` with `.into()`, and to change the parts, collect new ones.
+    pub content: Arc<[InputContent]>,
 }
 
 impl Message {
     /// Creates a message from a role and raw parts.
-    pub fn new(role: Role, content: impl Into<Vec<InputContent>>) -> Self {
+    pub fn new(role: Role, content: impl Into<Arc<[InputContent]>>) -> Self {
         Self {
             role,
             content: content.into(),
@@ -22,17 +28,17 @@ impl Message {
     pub fn text(role: Role, text: impl Into<String>) -> Self {
         Self {
             role,
-            content: vec![InputContent::Text(text.into())],
+            content: Arc::new([InputContent::Text(text.into())]),
         }
     }
     /// Creates the turn that carries a tool result back to the model.
     pub fn tool_result(call_id: impl Into<String>, output: impl Into<String>) -> Self {
         Self {
             role: Role::Tool,
-            content: vec![InputContent::ToolResult {
+            content: Arc::new([InputContent::ToolResult {
                 call_id: call_id.into(),
                 output: output.into(),
-            }],
+            }]),
         }
     }
 }
@@ -132,8 +138,8 @@ mod tests {
         let message = Message::tool_result("call_1", "3");
         assert_eq!(message.role, Role::Tool);
         assert_eq!(
-            message.content,
-            vec![InputContent::ToolResult {
+            message.content[..],
+            [InputContent::ToolResult {
                 call_id: "call_1".into(),
                 output: "3".into()
             }]

@@ -125,11 +125,11 @@ impl<'a> Request<'a> {
         }
 
         let mut system: Vec<&str> = Vec::new();
-        let mut messages: Vec<MessageWire<'a>> = Vec::new();
+        let mut messages: Vec<MessageWire<'a>> = Vec::with_capacity(value.messages.len());
 
         for message in &value.messages {
             if matches!(message.role, Role::System | Role::Developer) {
-                for content in &message.content {
+                for content in message.content.iter() {
                     match content {
                         InputContent::Text(text) => system.push(text),
                         _ => {
@@ -155,7 +155,7 @@ impl<'a> Request<'a> {
             };
 
             let mut content = Vec::new();
-            for part in &message.content {
+            for part in message.content.iter() {
                 match part {
                     InputContent::Text(text) => {
                         content.push(BlockWire::Typed(TypedBlockWire::Text { text }));

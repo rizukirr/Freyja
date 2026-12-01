@@ -701,7 +701,7 @@ fn unanswered(messages: &[Message]) -> Vec<ToolCall> {
     let mut answered = Vec::new();
     for message in messages.iter().rev() {
         if message.role == Role::Tool {
-            for content in &message.content {
+            for content in message.content.iter() {
                 if let InputContent::ToolResult { call_id, .. } = content {
                     answered.push(call_id.as_str());
                 }

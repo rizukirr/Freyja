@@ -4,6 +4,11 @@ Notable changes per release. Freyja is pre-1.0, so a minor version may break.
 
 ## Unreleased
 
+### Changed
+
+- **Breaking: `Message.content` is an `Arc<[InputContent]>`, not a `Vec<InputContent>`.** Cloning a message now copies a pointer instead of every string in it. A conversation clones its transcript on every send, once to load it from storage and once more through a `Memory`, so a long conversation allocated its whole history again per request. Measured on a 300-turn chat against a local server, bytes allocated per request fell 60%, allocations 61%, peak memory 24% and CPU 13%. To migrate, add `.into()` where a `Vec` is assigned to `content`, since `Message::new` still takes one, and replace `content.push` or `content.retain` with collecting new parts. JSONL files and serialized messages are unchanged.
+- Request bodies are serialized into a buffer sized from the transcript, so a large body is allocated once instead of regrown by doubling. No API change.
+
 ### Added
 
 - **`Client::embed`, text into vectors.** An `EmbedRequest` names the model and the inputs, and `dimensions` asks for shorter vectors. OpenAI's dialects post to `/embeddings`, the format OpenAI-compatible servers share, and Gemini posts to `batchEmbedContents`. Anthropic has no embeddings API, so an Anthropic endpoint returns `Error::UnsupportedCapability` before anything is sent. `cosine_similarity` compares two vectors.

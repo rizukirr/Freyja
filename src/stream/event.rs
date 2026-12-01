@@ -143,7 +143,7 @@ impl EventStream {
     /// returns `response` unchanged.
     pub fn from_response(response: GenerateResponse) -> Self {
         let mut queued = std::collections::VecDeque::with_capacity(response.content.len() + 1);
-        for part in &response.content {
+        for part in response.content.iter() {
             queued.push_back(match part {
                 OutputContent::Text(text) => StreamEvent::TextDelta(text.clone()),
                 OutputContent::Refusal(text) => StreamEvent::RefusalDelta(text.clone()),

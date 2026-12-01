@@ -58,7 +58,7 @@ pub(crate) fn split(history: &[Message]) -> (Vec<&Message>, Vec<&[Message]>) {
             }
         }
 
-        for content in &message.content {
+        for content in message.content.iter() {
             match content {
                 InputContent::ToolResult { call_id, .. } => {
                     open.remove(call_id.as_str());

@@ -351,15 +351,53 @@ pub(crate) fn to_body<T: Serialize>(
             .extra
             .iter()
             .any(|(dialect, _)| *dialect == config.dialect);
-    let bytes = if merges {
-        serde_json::to_vec(&to_value(wire, request, config)?)
+    // Sized up front from the transcript. Grown from empty, the buffer
+    // doubled its way to the final size and allocated about twice the body.
+    let mut bytes = Vec::with_capacity(size_hint(request));
+    let written = if merges {
+        serde_json::to_writer(&mut bytes, &to_value(wire, request, config)?)
     } else {
-        serde_json::to_vec(wire)
+        serde_json::to_writer(&mut bytes, wire)
     };
-    bytes.map_err(|error| Error::InvalidRequest {
+    written.map_err(|error| Error::InvalidRequest {
         endpoint: config.name.clone(),
         message: error.to_string(),
-    })
+    })?;
+    Ok(bytes)
+}
+
+/// A guess at the serialized size of `request`, a little over in the common
+/// case so the buffer is allocated once.
+fn size_hint(request: &GenerateRequest) -> usize {
+    use crate::InputContent;
+
+    // Field names, quotes and roles around each part, and the fixed fields of
+    // the body. Reasoning items are opaque, so they get a flat guess.
+    const PART: usize = 64;
+    const BODY: usize = 1024;
+    const TOOL: usize = 512;
+    const REASONING: usize = 2048;
+
+    let parts: usize = request
+        .messages
+        .iter()
+        .flat_map(|message| message.content.iter())
+        .map(|part| {
+            PART + match part {
+                InputContent::Text(text) | InputContent::ImageUrl(text) => text.len(),
+                InputContent::ToolCall {
+                    id,
+                    name,
+                    arguments,
+                } => id.len() + name.len() + arguments.len(),
+                InputContent::ToolResult { call_id, output } => call_id.len() + output.len(),
+                InputContent::Reasoning { .. } => REASONING,
+            }
+        })
+        .sum();
+    // An eighth more for escaped quotes and newlines.
+    let raw = BODY + parts + request.tools.len() * TOOL;
+    raw + raw / 8
 }
 
 pub(crate) fn to_value<T: Serialize>(
@@ -557,5 +595,53 @@ mod tests {
             assert_eq!(header(unread), None, "{unread}");
         }
         assert_eq!(parse_retry_after(&reqwest::header::HeaderMap::new()), None);
+    }
+
+    #[test]
+    fn the_size_hint_covers_the_body_in_every_dialect() {
+        // Under the real size, the buffer grows again and the hint is wasted.
+        use crate::{InputContent, Message, Role};
+        let mut request = GenerateRequest::new()
+            .model("m")
+            .message(Message::text(Role::System, "Be \"brief\".\n"));
+        for turn in 0..50 {
+            request = request
+                .message(Message::text(
+                    Role::User,
+                    format!("question {turn} with \"quotes\"\nand lines"),
+                ))
+                .message(Message::new(
+                    Role::Assistant,
+                    vec![InputContent::ToolCall {
+                        id: format!("call_{turn}"),
+                        name: "lookup".into(),
+                        arguments: r#"{"key":"a \"b\""}"#.into(),
+                    }],
+                ))
+                .message(Message::tool_result(
+                    format!("call_{turn}"),
+                    "y".repeat(300),
+                ))
+                .message(Message::text(Role::Assistant, "x".repeat(500)));
+        }
+        for dialect in [
+            Dialect::OpenAiChat,
+            Dialect::OpenAiResponses,
+            Dialect::Anthropic,
+            Dialect::Gemini,
+        ] {
+            let config = EndpointConfig::new(dialect, "test", "https://x.test");
+            let body = crate::dialect::with_dialect!(dialect, |provider| {
+                let wire =
+                    crate::dialect::WireDialect::build(&provider, &request, &config).unwrap();
+                to_body(&wire, &request, &config).unwrap()
+            });
+            assert!(
+                size_hint(&request) >= body.len(),
+                "{dialect:?}: {} < {}",
+                size_hint(&request),
+                body.len()
+            );
+        }
     }
 }

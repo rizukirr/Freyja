@@ -130,7 +130,7 @@ impl<'a> Request<'a> {
             ));
         }
 
-        let mut messages = Vec::new();
+        let mut messages = Vec::with_capacity(value.messages.len());
 
         for message in &value.messages {
             let role = match message.role {
@@ -156,7 +156,7 @@ impl<'a> Request<'a> {
             let mut tool_calls = Vec::new();
             let mut tool_call_id = None;
 
-            for part in &message.content {
+            for part in message.content.iter() {
                 match part {
                     InputContent::Text(value) => {
                         if has_image {

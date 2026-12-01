@@ -133,7 +133,7 @@ impl<'a> Request<'a> {
         let tool_choice = value.tool_choice.as_ref().map(tool_choice);
 
         let mut system: Vec<&str> = Vec::new();
-        let mut steps: Vec<StepWire<'a>> = Vec::new();
+        let mut steps: Vec<StepWire<'a>> = Vec::with_capacity(value.messages.len());
 
         // A function_result must carry the name of the tool it answers, but the
         // neutral model only records the call id, so the name is resolved from
@@ -146,7 +146,7 @@ impl<'a> Request<'a> {
 
         for message in &value.messages {
             if matches!(message.role, Role::System | Role::Developer) {
-                for part in &message.content {
+                for part in message.content.iter() {
                     match part {
                         InputContent::Text(text) => system.push(text),
                         _ => {
@@ -168,7 +168,7 @@ impl<'a> Request<'a> {
             };
             let mut pending: Vec<ContentWire<'a>> = Vec::new();
 
-            for part in &message.content {
+            for part in message.content.iter() {
                 match part {
                     InputContent::Text(text) => {
                         if message.role == Role::Tool {
