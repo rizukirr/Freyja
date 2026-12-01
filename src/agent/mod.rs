@@ -3,6 +3,7 @@
 mod budget;
 mod cancel;
 mod conversation;
+mod cost;
 mod hook;
 pub(crate) mod repair;
 mod run;
@@ -14,6 +15,7 @@ mod tracing;
 pub use budget::Budget;
 pub use cancel::Cancel;
 pub use conversation::{Compact, Conversation};
+pub use cost::Cost;
 pub use hook::{Flow, Hook};
 pub use team::Team;
 pub use tool::AgentTool;
@@ -128,7 +130,8 @@ pub enum StopReason {
     /// context was tripped, for the reason it gave.
     Stopped(String),
     /// The run's summed `total_tokens` reached the budget set with
-    /// [`Agent::token_budget`].
+    /// [`Agent::token_budget`], or a [`crate::Budget`] or a
+    /// [`crate::Cost`] limit in the context was reached.
     OverBudget,
     /// The guard answered [`Decision::Ask`]. The turn's tool calls wait for
     /// [`crate::Conversation::resume`].
