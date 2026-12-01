@@ -61,6 +61,14 @@ pub struct Embeddings {
     pub usage: Option<Usage>,
 }
 
+impl Embeddings {
+    /// Vectors and the tokens read to make them, for an
+    /// [`crate::Embedder`] of your own.
+    pub fn new(vectors: Vec<Vec<f32>>, usage: Option<Usage>) -> Self {
+        Self { vectors, usage }
+    }
+}
+
 /// How alike two vectors are, from `-1.0` for opposite to `1.0` for the same
 /// direction.
 ///
