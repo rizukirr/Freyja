@@ -45,6 +45,17 @@ pub struct Hit {
     pub score: f32,
 }
 
+impl Hit {
+    /// A found text and its score, for a search of your own, such as one
+    /// over a vector database.
+    pub fn new(text: impl Into<String>, score: f32) -> Self {
+        Self {
+            text: text.into(),
+            score,
+        }
+    }
+}
+
 /// Texts and their vectors, searched by meaning.
 ///
 /// [`Index::add`] embeds texts with one model and keeps them, and

@@ -3,7 +3,7 @@
 use freyja::testing::ScriptedModel;
 use freyja::{
     Agent, Budget, Context, Cost, EmbedFuture, EmbedRequest, Embedder, Embeddings,
-    GenerateResponse, Index, OutputContent, ResponseStatus, StopReason, Usage,
+    GenerateResponse, Hit, Index, OutputContent, ResponseStatus, StopReason, Usage,
 };
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -86,6 +86,7 @@ fn insert_and_search_vector_need_no_embedder_call() {
     let hits = index.search_vector(&[0.9, 0.1, 0.0], 1);
 
     assert_eq!(hits[0].text, "about refunds");
+    assert_eq!(hits[0], Hit::new("about refunds", hits[0].score));
     assert_eq!(embedder.requests.load(Ordering::Relaxed), 0);
 }
 
