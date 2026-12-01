@@ -542,7 +542,19 @@ impl EndpointConfig {
     /// drifting into disagreeing about anything but the credential.
     fn build_url(&self, extra: &[(&str, &str)], reveal: Reveal) -> String {
         let path = self.path.as_deref().unwrap_or_else(|| self.dialect.path());
+        self.build_url_at(path, extra, reveal)
+    }
 
+    /// The URL for `path` under the base URL, credentials included, for a
+    /// request that is not a generation, such as embeddings.
+    ///
+    /// The endpoint's `path` override names where generations go, so it is
+    /// not applied here. The query parameters are.
+    pub(crate) fn send_url_at(&self, path: &str) -> String {
+        self.build_url_at(path, &[], Reveal::Yes)
+    }
+
+    fn build_url_at(&self, path: &str, extra: &[(&str, &str)], reveal: Reveal) -> String {
         let Ok(mut url) = reqwest::Url::parse(&self.base_url) else {
             return format!("{}{}", self.base_url.trim_end_matches('/'), path);
         };

@@ -1,6 +1,7 @@
 //! Wire dialect selection and request/response conversion.
 
 pub(crate) mod anthropic;
+pub(crate) mod embed;
 pub(crate) mod gemini;
 pub(crate) mod openai_chat;
 pub(crate) mod openai_responses;
