@@ -7,6 +7,7 @@ Notable changes per release. Freyja is pre-1.0, so a minor version may break.
 ### Added
 
 - **`Cancel`, one stop signal for a whole request.** Insert it into the run's `Context` and call `cancel(reason)` from anywhere, such as a stop button or a timeout. The agent, its `into_tool` helpers and `Team` members all see it. A model call in progress is dropped at once, a tool call not yet started answers `stopped: <reason>` without running, and a tool already running finishes. The run returns `StopReason::Stopped(reason)` with the usage counted so far, and a conversation saves a consistent history.
+- **`Agent::ask_with`, `ask` with a `Context`.** One call with no history that still carries a shared `Budget`, a `Cancel` or request state, so steps of a chain or fan-out borrow one context.
 
 ## 0.6.2 - 2026-11-30
 

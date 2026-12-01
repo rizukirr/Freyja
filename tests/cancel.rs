@@ -209,3 +209,17 @@ async fn a_helper_that_cancels_stops_the_main_agent() {
     assert_eq!(main_model.requests().len(), 1);
     assert_eq!(helper_model.requests().len(), 1);
 }
+
+#[tokio::test]
+async fn ask_with_hands_the_context_to_the_run() {
+    let model = scripted(vec![text("never")]);
+    let cancel = Cancel::new();
+    cancel.cancel("before start");
+    let run = Agent::new(model.clone())
+        .ask_with("hi", &context(&cancel))
+        .await
+        .unwrap();
+
+    assert_eq!(run.stop, StopReason::Stopped("before start".into()));
+    assert!(model.requests().is_empty());
+}

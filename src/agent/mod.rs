@@ -446,6 +446,26 @@ impl Agent {
         self.conversation(Vec::new()).send(message).await
     }
 
+    /// [`Agent::ask`] with a [`Context`] handed to every tool call.
+    ///
+    /// The context is where a shared [`crate::Budget`], a [`crate::Cancel`]
+    /// or request state rides, so several calls borrowing one context, in a
+    /// chain or run at once, charge one budget and stop together.
+    ///
+    /// ```no_run
+    /// # async fn run(agent: freyja::Agent) -> Result<(), freyja::Error> {
+    /// use freyja::{Budget, Context};
+    ///
+    /// let mut cx = Context::new();
+    /// cx.insert(Budget::tokens(10_000));
+    /// println!("{}", agent.ask_with("What is 20 + 22?", &cx).await?.answer);
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub async fn ask_with(&self, message: impl Into<Message>, cx: &Context) -> Result<Run, Error> {
+        self.conversation(Vec::new()).send_with(message, cx).await
+    }
+
     /// Wraps a backend failure, which has no endpoint of its own.
     pub(crate) fn storage_error(&self, message: String) -> Error {
         Error::InvalidRequest {
