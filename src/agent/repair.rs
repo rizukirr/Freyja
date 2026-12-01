@@ -77,7 +77,7 @@ pub(crate) fn repair(messages: &mut Vec<Message>) {
             broken.extend(open.drain());
         }
 
-        for content in &message.content {
+        for content in message.content.iter() {
             match content {
                 InputContent::ToolCall { id, .. } => {
                     calls.entry(id.clone()).or_insert(index);
@@ -93,7 +93,7 @@ pub(crate) fn repair(messages: &mut Vec<Message>) {
     }
 
     for (index, message) in messages.iter_mut().enumerate() {
-        message.content.retain(|content| match content {
+        let keep = |content: &InputContent| match content {
             InputContent::ToolResult { call_id, .. } => {
                 !broken.contains(call_id) && calls.get(call_id).is_some_and(|call| *call < index)
             }
@@ -101,7 +101,16 @@ pub(crate) fn repair(messages: &mut Vec<Message>) {
                 !broken.contains(id) && results.get(id).is_some_and(|result| *result > index)
             }
             _ => true,
-        });
+        };
+        // Rebuilt only when a part goes, since the parts are shared.
+        if !message.content.iter().all(keep) {
+            message.content = message
+                .content
+                .iter()
+                .filter(|part| keep(part))
+                .cloned()
+                .collect();
+        }
     }
     messages.retain(|message| !message.content.is_empty());
 }

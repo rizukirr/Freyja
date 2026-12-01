@@ -145,7 +145,7 @@ fn render(messages: &[Message]) -> String {
             Role::Assistant => "Assistant",
             Role::Tool => "Tool",
         };
-        for part in &message.content {
+        for part in message.content.iter() {
             lines.push(match part {
                 InputContent::Text(text) => format!("{speaker}: {text}"),
                 InputContent::ImageUrl(_) => format!("{speaker}: [image]"),

@@ -108,11 +108,11 @@ impl<'a> Request<'a> {
         config: &EndpointConfig,
     ) -> Result<Self, Error> {
         let mut instructions: Vec<&str> = Vec::new();
-        let mut input = Vec::new();
+        let mut input = Vec::with_capacity(value.messages.len());
 
         for message in &value.messages {
             if matches!(message.role, Role::System | Role::Developer) {
-                for content in &message.content {
+                for content in message.content.iter() {
                     match content {
                         InputContent::Text(text) => instructions.push(text),
                         _ => {
@@ -127,7 +127,7 @@ impl<'a> Request<'a> {
             // tool results are separate top-level items, so the pending message
             // is flushed before each of them to keep transcript order intact.
             let mut pending: Vec<InputWire<'a>> = Vec::new();
-            for content in &message.content {
+            for content in message.content.iter() {
                 match content {
                     InputContent::Text(text) => pending.push(if message.role == Role::Assistant {
                         InputWire::OutputText { text }
