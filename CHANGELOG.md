@@ -4,6 +4,10 @@ Notable changes per release. Freyja is pre-1.0, so a minor version may break.
 
 ## Unreleased
 
+### Added
+
+- **`Client::embed`, text into vectors.** An `EmbedRequest` names the model and the inputs, and `dimensions` asks for shorter vectors. OpenAI's dialects post to `/embeddings`, the format OpenAI-compatible servers share, and Gemini posts to `batchEmbedContents`. Anthropic has no embeddings API, so an Anthropic endpoint returns `Error::UnsupportedCapability` before anything is sent. `cosine_similarity` compares two vectors.
+
 ## 0.6.3 - 2026-12-01
 
 One signal can now stop a whole request, `ask` takes a context, and a request's spend can be totalled and capped in dollars. Nothing written for 0.6.2 breaks.

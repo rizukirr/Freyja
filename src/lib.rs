@@ -129,9 +129,9 @@ pub use memory::{
     TokenCounter, Window, window_by_groups, window_by_tokens,
 };
 pub use model::{
-    Context, GenerateRequest, GenerateResponse, InputContent, Message, MeteredFuture,
-    OutputContent, ReasoningEffort, ResponseFormat, ResponseStatus, Role, Tool, ToolChoice,
-    ToolDefinition, ToolError, ToolFuture, Usage, strict_schema,
+    Context, EmbedRequest, Embeddings, GenerateRequest, GenerateResponse, InputContent, Message,
+    MeteredFuture, OutputContent, ReasoningEffort, ResponseFormat, ResponseStatus, Role, Tool,
+    ToolChoice, ToolDefinition, ToolError, ToolFuture, Usage, cosine_similarity, strict_schema,
 };
 pub use provider::{Model, ModelFuture};
 pub use storage::{InMemoryStorage, JsonlStorage, Storage, StorageError, StorageFuture};

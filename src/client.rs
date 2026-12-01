@@ -255,6 +255,66 @@ impl Client {
             .await)
     }
 
+    /// Turns each input into a vector of numbers that captures its meaning.
+    ///
+    /// Texts with similar meanings get vectors that point the same way, so
+    /// [`crate::cosine_similarity`] between them is close to `1.0`. That is
+    /// what search by meaning, deduplication and retrieval measure.
+    ///
+    /// OpenAI's dialects post to `/embeddings` under the base URL, the format
+    /// OpenAI-compatible servers such as Ollama share. Gemini posts to
+    /// `/models/<model>:batchEmbedContents`. Anthropic has no embeddings API,
+    /// so an Anthropic endpoint returns [`Error::UnsupportedCapability`]
+    /// before anything is sent. Pair a Claude agent with a second client that
+    /// embeds.
+    ///
+    /// The endpoint's `path` override and extra body fields are for
+    /// generations and do not apply. Its headers, query parameters and
+    /// credentials do.
+    ///
+    /// ```no_run
+    /// # async fn run() -> Result<(), freyja::Error> {
+    /// use freyja::{Client, EmbedRequest, EndpointPreset, cosine_similarity};
+    ///
+    /// let client = Client::from_env(EndpointPreset::OpenAi)?;
+    /// let request = EmbedRequest::new("text-embedding-3-small", ["reset my password", "forgot my login"]);
+    /// let embeddings = client.embed(&request).await?;
+    /// let [a, b] = &embeddings.vectors[..] else { unreachable!() };
+    /// println!("{:.2}", cosine_similarity(a, b));
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub async fn embed(&self, request: &crate::EmbedRequest) -> Result<crate::Embeddings, Error> {
+        let (path, body) = crate::dialect::embed::build(request, &self.config)?;
+        let body = serde_json::to_vec(&body).map_err(|error| Error::InvalidRequest {
+            endpoint: self.config.name.clone(),
+            message: format!("embed body: {error}"),
+        })?;
+        let response = crate::transport::post(
+            &self.http,
+            &self.config,
+            self.api_key.as_deref(),
+            self.config.send_url_at(&path),
+            body,
+        )
+        .await?;
+
+        let status = response.status();
+        if !status.is_success() {
+            let retry_after = crate::transport::parse_retry_after(response.headers());
+            let body = crate::transport::read_error_body(response, &self.config.name).await?;
+            return Err(Error::from_status(
+                self.config.name.clone(),
+                status.as_u16(),
+                retry_after,
+                body,
+            ));
+        }
+
+        let body = crate::transport::read_body(response, &self.config.name).await?;
+        crate::dialect::embed::parse(&body, &self.config, request.inputs.len())
+    }
+
     /// Sends a request and deserializes the answer into `T`.
     ///
     /// The companion to [`ResponseFormat::JsonSchema`]: you constrain the
