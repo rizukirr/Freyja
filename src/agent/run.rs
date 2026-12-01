@@ -1,4 +1,4 @@
-use super::{Agent, AgentEvent, Budget, Cancel, Decision, Run, StopReason, ToolCall};
+use super::{Agent, AgentEvent, Budget, Cancel, Cost, Decision, Run, StopReason, ToolCall};
 use crate::{
     Context, Error, GenerateRequest, GenerateResponse, Message, OutputContent, ResponseStatus,
     ToolChoice, Usage,
@@ -142,7 +142,7 @@ impl Agent {
                     .insert(0, Message::text(crate::Role::System, system.clone()));
             }
 
-            if cx.get::<Budget>().is_some_and(Budget::is_spent) {
+            if shared_spent(cx) {
                 if self.system.is_some() {
                     request.messages.remove(0);
                 }
@@ -218,6 +218,9 @@ impl Agent {
                 usage.total_tokens += turn_usage.total_tokens;
                 if let Some(budget) = cx.get::<Budget>() {
                     budget.charge(&turn_usage);
+                }
+                if let Some(cost) = cx.get::<Cost>() {
+                    cost.charge(&response.model, &turn_usage);
                 }
             }
 
@@ -331,11 +334,10 @@ impl Agent {
         })
     }
 
-    /// Whether `total` tokens reach this agent's budget, or the budget shared
-    /// through `cx` is spent.
+    /// Whether `total` tokens reach this agent's budget, or a budget or cost
+    /// limit shared through `cx` is reached.
     pub(crate) fn over_budget(&self, total: u64, cx: &Context) -> bool {
-        self.token_budget.is_some_and(|budget| total >= budget)
-            || cx.get::<Budget>().is_some_and(Budget::is_spent)
+        self.token_budget.is_some_and(|budget| total >= budget) || shared_spent(cx)
     }
 
     /// The member named by the first allowed `transfer_to_<name>` call, when
@@ -475,4 +477,9 @@ impl Agent {
         });
         (output, stop, usage)
     }
+}
+
+/// Whether a [`Budget`] or a [`Cost`] limit in `cx` is reached.
+fn shared_spent(cx: &Context) -> bool {
+    cx.get::<Budget>().is_some_and(Budget::is_spent) || cx.get::<Cost>().is_some_and(Cost::is_spent)
 }
