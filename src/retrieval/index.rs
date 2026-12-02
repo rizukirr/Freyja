@@ -1,9 +1,9 @@
 //! Texts and their vectors, searched by meaning.
 
-use super::{Embedder, IndexTool};
-use crate::{EmbedRequest, Embeddings, Error, Usage, cosine_similarity};
+use super::{Embedder, InMemoryVectors, IndexTool, VectorStore};
+use crate::{EmbedRequest, Embeddings, Error, StorageError, Usage};
 use std::fmt;
-use std::sync::{Arc, RwLock};
+use std::sync::Arc;
 
 /// One text an [`Index`] found, and how close it is to the query, from `-1.0`
 /// to `1.0`.
@@ -33,12 +33,14 @@ impl Hit {
 /// [`Index::search`] embeds a query with the same model and returns the
 /// closest texts. [`Index::into_tool`] hands the search to an agent.
 ///
-/// It lives in memory and compares the query with every text, which is quick
-/// for thousands of texts and slow for millions. To keep vectors across
-/// restarts, save each text with its vector and load them back with
-/// [`Index::insert`], which embeds nothing.
+/// [`Index::new`] keeps the vectors in memory, in an [`InMemoryVectors`],
+/// which compares the query with every text: quick for thousands of texts,
+/// slow for millions, and gone when the process ends. [`Index::with_store`]
+/// keeps them in any [`VectorStore`], such as a database, so a later process
+/// searches them without embedding again. A store must be searched with the
+/// model that filled it.
 ///
-/// Clones share the same texts, so texts added after [`Index::into_tool`]
+/// Clones share the same store, so texts added after [`Index::into_tool`]
 /// are searched by the tool too.
 ///
 /// ```no_run
@@ -59,23 +61,31 @@ pub struct Index {
     embedder: Arc<dyn Embedder>,
     model: String,
     dimensions: Option<u32>,
-    entries: Arc<RwLock<Entries>>,
+    store: Arc<dyn VectorStore>,
 }
-
-/// Each kept text with its vector.
-type Entries = Vec<(String, Vec<f32>)>;
 
 /// How many texts go in one embedding request. Gemini takes at most 100.
 const BATCH: usize = 100;
 
 impl Index {
-    /// An empty index that embeds with `model` on `embedder`.
+    /// An empty index that embeds with `model` on `embedder` and keeps the
+    /// vectors in memory.
     pub fn new(embedder: impl Embedder + 'static, model: impl Into<String>) -> Self {
+        Self::with_store(embedder, model, InMemoryVectors::new())
+    }
+
+    /// An index that embeds with `model` on `embedder` and keeps the vectors
+    /// in `store`, starting from whatever the store already holds.
+    pub fn with_store(
+        embedder: impl Embedder + 'static,
+        model: impl Into<String>,
+        store: impl VectorStore + 'static,
+    ) -> Self {
         Self {
             embedder: Arc::new(embedder),
             model: model.into(),
             dimensions: None,
-            entries: Arc::default(),
+            store: Arc::new(store),
         }
     }
 
@@ -90,8 +100,9 @@ impl Index {
     /// Embeds `texts` and keeps them, and returns the tokens the embedding
     /// read when the provider reports them.
     ///
-    /// Texts are sent 100 to a request. On an error, the texts of the
-    /// requests that succeeded are kept.
+    /// Texts are sent 100 to a request, and each request's vectors are stored
+    /// before the next is sent. On an error, the texts of the requests that
+    /// succeeded are kept.
     pub async fn add<I>(&self, texts: I) -> Result<Option<Usage>, Error>
     where
         I: IntoIterator,
@@ -106,15 +117,20 @@ impl Index {
                 total.input_tokens += more.input_tokens;
                 total.total_tokens += more.total_tokens;
             }
-            self.write()
-                .extend(chunk.iter().cloned().zip(embeddings.vectors));
+            self.store
+                .insert(chunk.iter().cloned().zip(embeddings.vectors).collect())
+                .await
+                .map_err(store_error)?;
         }
         Ok(usage)
     }
 
     /// Keeps `text` with a vector made earlier, without embedding anything.
-    pub fn insert(&self, text: impl Into<String>, vector: Vec<f32>) {
-        self.write().push((text.into(), vector));
+    pub async fn insert(&self, text: impl Into<String>, vector: Vec<f32>) -> Result<(), Error> {
+        self.store
+            .insert(vec![(text.into(), vector)])
+            .await
+            .map_err(store_error)
     }
 
     /// The `k` texts closest in meaning to `query`, closest first.
@@ -124,34 +140,21 @@ impl Index {
 
     /// The `k` texts closest to `vector`, closest first, for a query embedded
     /// elsewhere with the same model.
-    pub fn search_vector(&self, vector: &[f32], k: usize) -> Vec<Hit> {
-        let entries = self
-            .entries
-            .read()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let mut hits: Vec<Hit> = entries
-            .iter()
-            .map(|(text, stored)| Hit {
-                text: text.clone(),
-                score: cosine_similarity(vector, stored),
-            })
-            .collect();
-        hits.sort_by(|a, b| b.score.total_cmp(&a.score));
-        hits.truncate(k);
-        hits
+    pub async fn search_vector(&self, vector: &[f32], k: usize) -> Result<Vec<Hit>, Error> {
+        if k == 0 {
+            return Ok(Vec::new());
+        }
+        self.store.search(vector, k).await.map_err(store_error)
     }
 
     /// How many texts it holds.
-    pub fn len(&self) -> usize {
-        self.entries
-            .read()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .len()
+    pub async fn len(&self) -> Result<usize, Error> {
+        self.store.len().await.map_err(store_error)
     }
 
     /// Whether it holds no texts.
-    pub fn is_empty(&self) -> bool {
-        self.len() == 0
+    pub async fn is_empty(&self) -> Result<bool, Error> {
+        self.store.is_empty().await.map_err(store_error)
     }
 
     /// A tool that searches this index for the model, returning the `k`
@@ -179,15 +182,14 @@ impl Index {
         query: &str,
         k: usize,
     ) -> Result<(Vec<Hit>, Option<Usage>), Error> {
-        if self.is_empty() || k == 0 {
+        if k == 0 {
             return Ok((Vec::new(), None));
         }
         let embeddings = self.embed(vec![query.to_string()]).await?;
-        let hits = embeddings
-            .vectors
-            .first()
-            .map(|vector| self.search_vector(vector, k))
-            .unwrap_or_default();
+        let hits = match embeddings.vectors.first() {
+            Some(vector) => self.search_vector(vector, k).await?,
+            None => Vec::new(),
+        };
         Ok((hits, embeddings.usage))
     }
 
@@ -196,12 +198,6 @@ impl Index {
         request.dimensions = self.dimensions;
         self.embedder.embed(&request).await
     }
-
-    fn write(&self) -> std::sync::RwLockWriteGuard<'_, Entries> {
-        self.entries
-            .write()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-    }
 }
 
 impl fmt::Debug for Index {
@@ -209,7 +205,15 @@ impl fmt::Debug for Index {
         formatter
             .debug_struct("Index")
             .field("model", &self.model)
-            .field("len", &self.len())
             .finish_non_exhaustive()
+    }
+}
+
+/// A store failure, as the error every `Index` method returns. A store has no
+/// endpoint, so it is reported under `vector store`.
+fn store_error(error: StorageError) -> Error {
+    Error::InvalidRequest {
+        endpoint: "vector store".into(),
+        message: format!("vector store failed: {error}"),
     }
 }

@@ -1,6 +1,6 @@
 //! The rules every `Storage` backend must keep, as one check.
 
-use crate::{Message, Role, Storage};
+use crate::{Message, Role, Storage, VectorStore};
 use serde_json::json;
 
 /// Checks that a [`Storage`] honours the rules the trait documents.
@@ -91,4 +91,92 @@ pub async fn storage_conformance<S: Storage>(mut make: impl FnMut() -> S) {
             "clear must remove state"
         );
     }
+}
+
+/// Checks that a [`VectorStore`] honours the rules the trait documents.
+///
+/// `make` returns a new, empty store each time it is called, holding vectors
+/// of 3 numbers. Run it from the store crate's own tests, under any async
+/// runtime:
+///
+/// ```
+/// # async fn run() {
+/// freyja::testing::vector_store_conformance(freyja::InMemoryVectors::new).await;
+/// # }
+/// ```
+///
+/// # Panics
+///
+/// On the first broken rule, with a message naming it.
+pub async fn vector_store_conformance<S: VectorStore>(mut make: impl FnMut() -> S) {
+    let store = make();
+    assert_eq!(
+        store.len().await.expect("len of a new store"),
+        0,
+        "a new store must be empty"
+    );
+    assert!(
+        store
+            .search(&[1.0, 0.0, 0.0], 3)
+            .await
+            .expect("search a new store")
+            .is_empty(),
+        "a new store must find nothing"
+    );
+
+    store
+        .insert(vec![
+            ("east".into(), vec![1.0, 0.0, 0.0]),
+            ("north".into(), vec![0.0, 1.0, 0.0]),
+            ("northeast".into(), vec![1.0, 1.0, 0.0]),
+        ])
+        .await
+        .expect("insert");
+    store
+        .insert(vec![("west".into(), vec![-1.0, 0.0, 0.0])])
+        .await
+        .expect("insert");
+    assert_eq!(
+        store.len().await.expect("len"),
+        4,
+        "len must count every inserted text"
+    );
+
+    let hits = store.search(&[2.0, 0.0, 0.0], 2).await.expect("search");
+    let texts: Vec<&str> = hits.iter().map(|hit| hit.text.as_str()).collect();
+    assert_eq!(
+        texts,
+        ["east", "northeast"],
+        "search must return the k nearest texts, nearest first"
+    );
+    assert!(
+        (hits[0].score - 1.0).abs() < 1e-4,
+        "the score must be cosine similarity, so the same direction scores 1.0, got {}",
+        hits[0].score
+    );
+    assert!(
+        (hits[1].score - std::f32::consts::FRAC_1_SQRT_2).abs() < 1e-4,
+        "the score must be cosine similarity, so 45 degrees scores 0.707, got {}",
+        hits[1].score
+    );
+
+    let all = store.search(&[1.0, 0.0, 0.0], 10).await.expect("search");
+    assert_eq!(all.len(), 4, "a k past the count must return every text");
+    assert!(
+        all.windows(2).all(|pair| pair[0].score >= pair[1].score),
+        "hits must be ordered nearest first"
+    );
+    assert_eq!(all[3].text, "west", "the opposite direction must come last");
+    assert!(
+        (all[3].score + 1.0).abs() < 1e-4,
+        "the opposite direction must score -1.0, got {}",
+        all[3].score
+    );
+
+    let other = make();
+    assert_eq!(
+        other.len().await.expect("len of a second store"),
+        0,
+        "each store from make must start empty"
+    );
 }

@@ -129,7 +129,7 @@ pub use model::{
     MeteredFuture, OutputContent, ReasoningEffort, ResponseFormat, ResponseStatus, Role, Tool,
     ToolChoice, ToolDefinition, ToolError, ToolFuture, Usage, cosine_similarity, strict_schema,
 };
-pub use retrieval::{EmbedFuture, Embedder, Hit, Index, IndexTool};
+pub use retrieval::{EmbedFuture, Embedder, Hit, InMemoryVectors, Index, IndexTool, VectorStore};
 pub use storage::{InMemoryStorage, JsonlStorage, Storage, StorageError, StorageFuture};
 pub use stream::{EventStream, StreamEvent};
 

@@ -3,7 +3,8 @@
 use freyja::testing::ScriptedModel;
 use freyja::{
     Agent, Budget, Context, Cost, EmbedFuture, EmbedRequest, Embedder, Embeddings,
-    GenerateResponse, Hit, Index, OutputContent, ResponseStatus, StopReason, Usage,
+    GenerateResponse, Hit, InMemoryVectors, Index, OutputContent, ResponseStatus, StopReason,
+    Usage,
 };
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -66,24 +67,34 @@ async fn add_sends_a_hundred_texts_a_request_and_sums_usage() {
         .await
         .unwrap();
 
-    assert_eq!(index.len(), 250);
+    assert_eq!(index.len().await.unwrap(), 250);
     assert_eq!(embedder.requests.load(Ordering::Relaxed), 3);
     assert_eq!(usage.unwrap().input_tokens, 250);
 }
 
 #[tokio::test]
-async fn an_empty_index_embeds_nothing() {
+async fn an_empty_index_finds_nothing() {
     let (index, embedder) = index();
+    assert!(index.is_empty().await.unwrap());
     assert!(index.search("anything", 3).await.unwrap().is_empty());
-    assert_eq!(embedder.requests.load(Ordering::Relaxed), 0);
+    assert!(index.search("anything", 0).await.unwrap().is_empty());
+    // k of 0 embeds nothing. Any other k embeds the query, because asking a
+    // store whether it is empty would cost a round trip on every search.
+    assert_eq!(embedder.requests.load(Ordering::Relaxed), 1);
 }
 
-#[test]
-fn insert_and_search_vector_need_no_embedder_call() {
+#[tokio::test]
+async fn insert_and_search_vector_need_no_embedder_call() {
     let (index, embedder) = index();
-    index.insert("about shipping", vec![0.0, 1.0, 0.0]);
-    index.insert("about refunds", vec![1.0, 0.0, 0.0]);
-    let hits = index.search_vector(&[0.9, 0.1, 0.0], 1);
+    index
+        .insert("about shipping", vec![0.0, 1.0, 0.0])
+        .await
+        .unwrap();
+    index
+        .insert("about refunds", vec![1.0, 0.0, 0.0])
+        .await
+        .unwrap();
+    let hits = index.search_vector(&[0.9, 0.1, 0.0], 1).await.unwrap();
 
     assert_eq!(hits[0].text, "about refunds");
     assert_eq!(hits[0], Hit::new("about refunds", hits[0].score));
@@ -141,4 +152,27 @@ async fn an_agent_searches_through_the_tool_and_the_query_is_charged() {
     let sent = format!("{:?}", second.messages.last().unwrap());
     assert!(sent.contains("1. Refunds take five days."), "{sent}");
     assert!(!sent.contains("ship"), "{sent}");
+}
+
+#[tokio::test]
+async fn the_in_memory_store_keeps_the_store_rules() {
+    freyja::testing::vector_store_conformance(InMemoryVectors::new).await;
+}
+
+#[tokio::test]
+async fn an_index_over_a_filled_store_searches_without_adding() {
+    let store = InMemoryVectors::new();
+    let first = Index::with_store(Arc::new(Keywords::default()), "kw-1", store.clone());
+    first
+        .add(["Refunds take five days.", "We ship to the EU."])
+        .await
+        .unwrap();
+
+    // A second index over the same store, as a later process would build.
+    let embedder = Arc::new(Keywords::default());
+    let second = Index::with_store(embedder.clone(), "kw-1", store);
+    assert_eq!(second.len().await.unwrap(), 2);
+    let hits = second.search("refund please", 1).await.unwrap();
+    assert_eq!(hits[0].text, "Refunds take five days.");
+    assert_eq!(embedder.requests.load(Ordering::Relaxed), 1);
 }

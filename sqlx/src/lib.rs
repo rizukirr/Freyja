@@ -1,10 +1,10 @@
-//! Postgres, MySQL and SQLite storage for [freyja] conversations, through
-//! [sqlx].
+//! Postgres, MySQL and SQLite storage for [freyja] conversations, and
+//! pgvector storage for its search index, through [sqlx].
 //!
 //! Enable the database you use with the `postgres`, `mysql` or `sqlite`
-//! feature. This
-//! crate picks no async runtime: your own `sqlx` dependency does, with a
-//! feature such as `runtime-tokio`.
+//! feature, and `pgvector` for [`PgVectorStore`]. This crate picks no async
+//! runtime: your own `sqlx` dependency does, with a feature such as
+//! `runtime-tokio`.
 //!
 //! ```no_run
 //! # #[cfg(feature = "postgres")]
@@ -34,6 +34,11 @@
 //! still be queried in Postgres with `message::jsonb`.
 
 #![deny(missing_docs)]
+
+#[cfg(feature = "pgvector")]
+mod vector;
+#[cfg(feature = "pgvector")]
+pub use vector::PgVectorStore;
 
 /// The sqlx this crate is built against. A pool from another major version
 /// is a different type, so build yours from this one or keep the versions
@@ -91,10 +96,13 @@ macro_rules! backend {
             ///
             /// Safe to run on every start. It changes nothing that exists.
             pub async fn migrate(pool: &$pool) -> Result<(), sqlx::Error> {
+                // One transaction, so on Postgres the advisory lock that
+                // starts the list makes concurrent callers take turns.
+                let mut tx = pool.begin().await?;
                 for statement in [$($migrate),+] {
-                    sqlx::query(statement).execute(pool).await?;
+                    sqlx::query(statement).execute(&mut *tx).await?;
                 }
-                Ok(())
+                tx.commit().await
             }
         }
 
@@ -195,6 +203,9 @@ backend!(
     sqlx::PgPool,
     "postgres",
     migrate = [
+        // Postgres fails a CREATE ... IF NOT EXISTS that races another, so
+        // processes starting together wait for each other here.
+        "SELECT pg_advisory_xact_lock(7226279061209121)",
         "CREATE TABLE IF NOT EXISTS freyja_messages (id BIGSERIAL PRIMARY KEY, \
          conversation TEXT NOT NULL, message TEXT NOT NULL)",
         "CREATE INDEX IF NOT EXISTS freyja_messages_by_conversation \
