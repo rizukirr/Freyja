@@ -45,6 +45,17 @@ impl<F: Fn(&Message) -> usize + Send> TokenCounter for F {
 /// is why the budget wants a margin and why [`TokenCounter`] is a trait.
 const BYTES_PER_TOKEN: usize = 4;
 
+/// An image or a one-page file, whatever its size in bytes. Measured on
+/// Anthropic: a 1024x768 PNG cost 1,047 tokens, and one-page PDFs of 576
+/// bytes and 13 KB cost 1,626 and 1,615. Cost follows pixels and pages, so
+/// counting the bytes of a data URI is wrong both ways: a small PNG read as
+/// 2,000 tokens and a large photo as a million.
+const MEDIA_TOKENS: usize = 1_600;
+
+/// Decoded audio bytes per token: about 32 tokens a second, Gemini's rate, at
+/// 32 KB a second, between MP3 and WAV.
+const AUDIO_BYTES_PER_TOKEN: usize = 1_000;
+
 /// The role marker and delimiters every provider wraps a turn in. Without it a
 /// transcript of many short turns undercounts badly.
 const PER_MESSAGE_OVERHEAD: usize = 4;
@@ -55,6 +66,10 @@ const PER_MESSAGE_OVERHEAD: usize = 4;
 /// An estimate, not a bound. It undercounts code, JSON and CJK, so size a
 /// budget below the model's real limit rather than at it. When the margin has
 /// to be tight, pass a real tokenizer as a closure instead.
+///
+/// An image or a file counts as 1,600 tokens, about one image or one PDF
+/// page, and audio about 32 tokens a second. A long PDF counts as one page,
+/// so pass a counter of your own when transcripts carry long documents.
 ///
 /// ```
 /// use freyja::{HeuristicCounter, Message, Role, TokenCounter};
@@ -69,28 +84,35 @@ pub struct HeuristicCounter;
 
 impl TokenCounter for HeuristicCounter {
     fn count(&self, message: &Message) -> usize {
-        // Exhaustive with no wildcard arm, and `InputContent` is not
-        // `non_exhaustive`, so a new variant is a compile error here rather
-        // than a silent zero.
-        let bytes: usize = message
-            .content
-            .iter()
-            .map(|part| match part {
-                InputContent::Text(text) => text.len(),
-                InputContent::ImageUrl(url)
-                | InputContent::FileUrl(url)
-                | InputContent::AudioUrl(url) => url.len(),
+        // Exhaustive with no wildcard arm. `non_exhaustive` binds only other
+        // crates, so a new variant is a compile error here rather than a
+        // silent zero.
+        let (mut bytes, mut media) = (0, 0);
+        for part in message.content.iter() {
+            match part {
+                InputContent::Text(text) => bytes += text.len(),
+                InputContent::ImageUrl(_) | InputContent::FileUrl(_) => media += MEDIA_TOKENS,
+                // A data URI's payload is base64, four characters for three
+                // bytes. A link says nothing about length.
+                InputContent::AudioUrl(url) => {
+                    media += match url.split_once(";base64,") {
+                        Some((_, data)) => data.len() * 3 / 4 / AUDIO_BYTES_PER_TOKEN,
+                        None => MEDIA_TOKENS,
+                    }
+                }
                 InputContent::ToolCall {
                     id,
                     name,
                     arguments,
-                } => id.len() + name.len() + arguments.len(),
-                InputContent::ToolResult { call_id, output } => call_id.len() + output.len(),
-                InputContent::Reasoning { data } => data.to_string().len(),
-            })
-            .sum();
+                } => bytes += id.len() + name.len() + arguments.len(),
+                InputContent::ToolResult { call_id, output } => {
+                    bytes += call_id.len() + output.len()
+                }
+                InputContent::Reasoning { data } => bytes += data.to_string().len(),
+            }
+        }
 
-        bytes / BYTES_PER_TOKEN + PER_MESSAGE_OVERHEAD
+        bytes / BYTES_PER_TOKEN + media + PER_MESSAGE_OVERHEAD
     }
 }
 
@@ -103,6 +125,30 @@ mod tests {
     fn closure_satisfies_token_counter() {
         let counter: &dyn TokenCounter = &|_: &Message| 7usize;
         assert_eq!(counter.count(&Message::text(Role::User, "hi")), 7);
+    }
+
+    #[test]
+    fn media_costs_what_it_shows_not_what_it_weighs() {
+        let counter = HeuristicCounter;
+        let small = Message::new(Role::User, [InputContent::image([0u8; 6_000], "image/png")]);
+        let photo = Message::new(
+            Role::User,
+            [InputContent::image(vec![0u8; 3_000_000], "image/jpeg")],
+        );
+        let pdf = Message::new(
+            Role::User,
+            [InputContent::file(vec![0u8; 1_000_000], "application/pdf")],
+        );
+        for message in [&small, &photo, &pdf] {
+            assert_eq!(counter.count(message), 1_600 + PER_MESSAGE_OVERHEAD);
+        }
+
+        // Ten seconds of 32 KB a second is about 320 tokens.
+        let clip = Message::new(
+            Role::User,
+            [InputContent::audio(vec![0u8; 320_000], "audio/wav")],
+        );
+        assert_eq!(counter.count(&clip), 320 + PER_MESSAGE_OVERHEAD);
     }
 
     #[test]

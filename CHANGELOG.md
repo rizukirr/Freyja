@@ -11,6 +11,11 @@ Notable changes per release. Freyja is pre-1.0, so a minor version may break.
 - `InputContent::AudioUrl` sends a recording the model listens to, on Gemini and on OpenAI Chat Completions with an audio model. `InputContent::audio(bytes, media_type)` makes one from bytes. Anthropic has no audio input and refuses it as `audio input`.
 - A file on a turn the provider refuses is `UnsupportedCapability` with `files outside user messages`, and a link on OpenAI Chat Completions is `UnsupportedCapability` with `files given as links`.
 
+### Fixed
+
+- `HeuristicCounter` counts an image or a file as 1,600 tokens and audio as about 32 tokens a second, instead of by the length of its data URI. A 1 MB PDF counted as about 330,000 tokens, so `Window::tokens` dropped it, and the history before it, on the next turn.
+- A media type with parameters, such as `text/plain; charset=utf-8`, now maps like the bare type: a plain text file reaches Anthropic as text, and OpenAI gets the right file name and audio format.
+
 ## 0.7.0 - 2026-12-02
 
 Retrieval, databases and MCP arrive, testing needs no spend, and `ask`, `send` and `resume` take their options as builder methods. This release breaks code written for 0.6. See Migrating from 0.6 below.
