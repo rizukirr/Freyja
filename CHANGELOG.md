@@ -2,7 +2,27 @@
 
 Notable changes per release. Freyja is pre-1.0, so a minor version may break.
 
-## Unreleased
+## 0.7.0 - 2026-12-02
+
+Retrieval, databases and MCP arrive, testing needs no spend, and `ask`, `send` and `resume` take their options as builder methods. This release breaks code written for 0.6. See Migrating from 0.6 below.
+
+### Migrating from 0.6
+
+| 0.6 | 0.7 |
+|---|---|
+| `agent.ask_with(m, &cx)` | `agent.ask(m).context(&cx)` |
+| `chat.send_with(m, &cx)` | `chat.send(m).context(&cx)` |
+| `chat.send_streaming(m, f)` | `chat.send(m).stream(f)` |
+| `chat.send_streaming_with(m, &cx, f)` | `chat.send(m).context(&cx).stream(f)` |
+| `chat.resume_with(&cx, d)` | `chat.resume(d).context(&cx)` |
+| `chat.resume_streaming(d, f)` | `chat.resume(d).stream(f)` |
+| `chat.resume_streaming_with(&cx, d, f)` | `chat.resume(d).context(&cx).stream(f)` |
+| `message.content.push(part)` | Collect new parts: `message.content = parts.into()`, since `content` is an `Arc<[InputContent]>` |
+| A struct literal for `Message`, `ToolDefinition` or `EndpointConfig` | `Message::new`, `ToolDefinition::new`, `EndpointConfig::new` |
+| A `match` on `Dialect`, `EndpointPreset`, `ToolError` or `Flow` | Add a `_` arm |
+| `freyja::BODY_IN_MESSAGE`, `freyja::MAX_RETRY_AFTER` | `freyja::error::BODY_IN_MESSAGE`, `freyja::error::MAX_RETRY_AFTER` |
+
+The builders are futures, so `agent.ask(m)` still works in `join!`, `select!` and `try_join_all`. Recordings saved by 0.6 still replay.
 
 ### Changed
 
