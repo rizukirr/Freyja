@@ -56,7 +56,8 @@ async fn a_streaming_run_answers_the_same() {
     let mut chat = agent.conversation(InMemoryStorage::new());
 
     let run = chat
-        .send_streaming("add 1 and 2", |_event| {})
+        .send("add 1 and 2")
+        .stream(|_event| {})
         .await
         .expect("run");
 

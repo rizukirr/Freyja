@@ -103,7 +103,8 @@ async fn a_cancelled_request_makes_no_call() {
     cancel.cancel("too late");
     let run = Agent::new(model.clone())
         .conversation(InMemoryStorage::new())
-        .send_with("hi", &context(&cancel))
+        .send("hi")
+        .context(&context(&cancel))
         .await
         .unwrap();
 
@@ -121,7 +122,7 @@ async fn a_model_call_in_progress_is_dropped() {
         trigger.cancel("user pressed stop");
     });
     let mut conversation = Agent::new(Arc::new(Hanging)).conversation(InMemoryStorage::new());
-    let run = conversation.send_with("hi", &cx).await.unwrap();
+    let run = conversation.send("hi").context(&cx).await.unwrap();
 
     assert_eq!(run.stop, StopReason::Stopped("user pressed stop".into()));
     assert_eq!(run.turns, 0);
@@ -138,7 +139,9 @@ async fn a_streaming_call_in_progress_is_dropped() {
     });
     let run = Agent::new(Arc::new(Hanging))
         .conversation(InMemoryStorage::new())
-        .send_streaming_with("hi", &cx, |_| {})
+        .send("hi")
+        .context(&cx)
+        .stream(|_| {})
         .await
         .unwrap();
 
@@ -153,7 +156,8 @@ async fn a_running_tool_finishes_and_the_run_stops_after_it() {
         .tool(Stopper)
         .conversation(InMemoryStorage::new());
     let run = conversation
-        .send_with("go", &context(&cancel))
+        .send("go")
+        .context(&context(&cancel))
         .await
         .unwrap();
 
@@ -172,12 +176,13 @@ async fn a_tool_not_yet_started_does_not_run() {
         .tool(Stopper)
         .guard(|_, _| Decision::Ask)
         .conversation(InMemoryStorage::new());
-    let run = conversation.send_with("go", &cx).await.unwrap();
+    let run = conversation.send("go").context(&cx).await.unwrap();
     assert_eq!(run.stop, StopReason::Paused);
 
     cancel.cancel("halt");
     let run = conversation
-        .resume_with(&cx, |_| Decision::Allow)
+        .resume(|_| Decision::Allow)
+        .context(&cx)
         .await
         .unwrap();
 
@@ -201,7 +206,8 @@ async fn a_helper_that_cancels_stops_the_main_agent() {
     let run = Agent::new(main_model.clone())
         .tool(helper)
         .conversation(InMemoryStorage::new())
-        .send_with("go", &context(&cancel))
+        .send("go")
+        .context(&context(&cancel))
         .await
         .unwrap();
 
@@ -211,12 +217,13 @@ async fn a_helper_that_cancels_stops_the_main_agent() {
 }
 
 #[tokio::test]
-async fn ask_with_hands_the_context_to_the_run() {
+async fn an_ask_with_a_context_hands_it_to_the_run() {
     let model = scripted(vec![text("never")]);
     let cancel = Cancel::new();
     cancel.cancel("before start");
     let run = Agent::new(model.clone())
-        .ask_with("hi", &context(&cancel))
+        .ask("hi")
+        .context(&context(&cancel))
         .await
         .unwrap();
 

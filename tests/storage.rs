@@ -559,7 +559,7 @@ async fn a_shared_backend_lets_a_clear_reach_across_conversations() {
     // through `second` erases history `first` had already written, with no
     // relationship between the two handles. It is not a concurrency test: a
     // clear landing between one conversation's `load` and its `append` cannot
-    // be staged without a hook in `send_with` that would exist only for the
+    // be staged without a hook in `send` that would exist only for the
     // test, and the gap it would show is the same one this test already
     // demonstrates.
     let held = backend.0.lock().expect("not poisoned");

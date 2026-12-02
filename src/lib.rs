@@ -69,7 +69,7 @@
 //!
 //! # Streaming
 //!
-//! [`Conversation::send_streaming`] delivers the same answer as it arrives.
+//! [`Sending::stream`] delivers the same answer as it arrives.
 //! Fragments are not exposed: tool-call arguments and reasoning blobs are
 //! assembled internally and surface only once complete, so no caller ever
 //! stitches partial JSON.
@@ -81,7 +81,7 @@
 //! let agent = Agent::new(client);
 //! let mut chat = agent.conversation(InMemoryStorage::new());
 //! let run = chat
-//!     .send_streaming("Hello", |event| {
+//!     .send("Hello").stream(|event| {
 //!         if let AgentEvent::Model(StreamEvent::TextDelta(text)) = event {
 //!             print!("{text}");
 //!         }
@@ -110,15 +110,15 @@ mod transport;
 #[cfg(feature = "tracing")]
 pub use agent::Tracing;
 pub use agent::{
-    Agent, AgentEvent, AgentTool, Budget, Cancel, Compact, Conversation, Cost, Decision, Flow,
-    Hook, Run, StopReason, Team, ToolCall,
+    Agent, AgentEvent, AgentTool, Asking, Budget, Cancel, Compact, Conversation, Cost, Decision,
+    Flow, Hook, Resuming, Run, Sending, StopReason, Team, ToolCall,
 };
 pub use client::Client;
 pub use client::error;
 pub use client::provider::{Model, ModelFuture};
 pub use dialect::Dialect;
 pub use endpoint::{Auth, EndpointConfig, EndpointPreset, TokenLimitField};
-pub use error::{BODY_IN_MESSAGE, Error, MAX_RETRY_AFTER, TransportError};
+pub use error::{Error, TransportError};
 pub use freyja_macros::tool;
 pub use memory::{
     HeuristicCounter, Memory, MemoryError, MemoryFuture, State, Summarize, Summarizer,

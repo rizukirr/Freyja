@@ -166,7 +166,8 @@ async fn hooks_see_every_call_when_streaming() {
     let mut chat = agent.conversation(InMemoryStorage::new());
 
     let run = chat
-        .send_streaming("add 1 and 2", |_event| {})
+        .send("add 1 and 2")
+        .stream(|_event| {})
         .await
         .expect("run");
 

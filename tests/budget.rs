@@ -102,7 +102,8 @@ async fn a_run_charges_each_call_and_stops_when_spent() {
     let run = Agent::new(model.clone())
         .tool(Noop)
         .conversation(InMemoryStorage::new())
-        .send_with("go", &context(&budget))
+        .send("go")
+        .context(&context(&budget))
         .await
         .unwrap();
 
@@ -118,7 +119,8 @@ async fn a_spent_budget_stops_before_any_call() {
     budget.charge(&Usage::new(5, 0));
     let run = Agent::new(model.clone())
         .conversation(InMemoryStorage::new())
-        .send_with("go", &context(&budget))
+        .send("go")
+        .context(&context(&budget))
         .await
         .unwrap();
 
@@ -139,7 +141,8 @@ async fn a_helper_charges_the_same_budget_and_stops_the_main_agent() {
     let run = Agent::new(main_model.clone())
         .tool(helper)
         .conversation(InMemoryStorage::new())
-        .send_with("go", &context(&budget))
+        .send("go")
+        .context(&context(&budget))
         .await
         .unwrap();
 
@@ -159,7 +162,8 @@ async fn team_members_charge_the_same_budget() {
     let budget = Budget::tokens(100);
     let run = team
         .conversation("desk", InMemoryStorage::new())
-        .send_with("hi", &context(&budget))
+        .send("hi")
+        .context(&context(&budget))
         .await
         .unwrap();
 
@@ -178,11 +182,11 @@ async fn a_resumed_run_charges_the_same_budget() {
         .guard(|_, _| Decision::Ask)
         .conversation(InMemoryStorage::new());
 
-    let paused = chat.send_with("go", &cx).await.unwrap();
+    let paused = chat.send("go").context(&cx).await.unwrap();
     assert_eq!(paused.stop, StopReason::Paused);
     assert_eq!(budget.spent(), 10);
 
-    let run = chat.resume_with(&cx, |_| Decision::Allow).await.unwrap();
+    let run = chat.resume(|_| Decision::Allow).context(&cx).await.unwrap();
     assert_eq!(run.stop, StopReason::OverBudget);
     assert_eq!(budget.spent(), 110);
 }
@@ -195,14 +199,14 @@ async fn the_same_budget_accumulates_across_sends() {
     let mut chat = Agent::new(model.clone()).conversation(InMemoryStorage::new());
 
     assert_eq!(
-        chat.send_with("a", &cx).await.unwrap().stop,
+        chat.send("a").context(&cx).await.unwrap().stop,
         StopReason::Answered
     );
     assert_eq!(
-        chat.send_with("b", &cx).await.unwrap().stop,
+        chat.send("b").context(&cx).await.unwrap().stop,
         StopReason::OverBudget
     );
-    let third = chat.send_with("c", &cx).await.unwrap();
+    let third = chat.send("c").context(&cx).await.unwrap();
     assert_eq!(third.stop, StopReason::OverBudget);
     assert_eq!(third.turns, 0);
     assert_eq!(model.requests().len(), 2);
@@ -218,7 +222,8 @@ async fn the_smaller_of_the_agent_and_shared_budgets_stops_the_run() {
         .tool(Noop)
         .token_budget(50)
         .conversation(InMemoryStorage::new())
-        .send_with("go", &context(&shared))
+        .send("go")
+        .context(&context(&shared))
         .await
         .unwrap();
     assert_eq!(run.stop, StopReason::OverBudget);
@@ -231,7 +236,8 @@ async fn the_smaller_of_the_agent_and_shared_budgets_stops_the_run() {
         .tool(Noop)
         .token_budget(1_000)
         .conversation(InMemoryStorage::new())
-        .send_with("go", &context(&shared))
+        .send("go")
+        .context(&context(&shared))
         .await
         .unwrap();
     assert_eq!(run.stop, StopReason::OverBudget);
@@ -245,7 +251,8 @@ async fn a_tool_can_charge_its_own_usage() {
     let run = Agent::new(model.clone())
         .tool(Spender(90))
         .conversation(InMemoryStorage::new())
-        .send_with("go", &context(&budget))
+        .send("go")
+        .context(&context(&budget))
         .await
         .unwrap();
 
@@ -260,7 +267,8 @@ async fn without_a_budget_runs_behave_as_before() {
     let run = Agent::new(model.clone())
         .tool(Noop)
         .conversation(InMemoryStorage::new())
-        .send_with("go", &Context::new())
+        .send("go")
+        .context(&Context::new())
         .await
         .unwrap();
 

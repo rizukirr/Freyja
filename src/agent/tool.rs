@@ -86,7 +86,8 @@ impl Tool for AgentTool {
             match self
                 .agent
                 .conversation(Vec::new())
-                .send_with(task, cx)
+                .send(task)
+                .context(cx)
                 .await
             {
                 Ok(run) => {
