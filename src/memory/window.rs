@@ -523,7 +523,7 @@ mod tests {
     use super::{window_by_groups, window_by_tokens};
     use crate::TokenCounter;
     use crate::agent::repair::repair;
-    use crate::fixtures::call;
+    use crate::testing::fixtures::call;
     use crate::{HeuristicCounter, InputContent, Message, Role};
 
     fn tool_conversation() -> Vec<Message> {

@@ -118,7 +118,7 @@ pub(crate) fn repair(messages: &mut Vec<Message>) {
 #[cfg(test)]
 mod tests {
     use super::repair;
-    use crate::fixtures::call;
+    use crate::testing::fixtures::call;
     use crate::{InputContent, Message, Role};
 
     fn transcript() -> Vec<Message> {

@@ -1,6 +1,6 @@
 //! Wire-level checks for `Auth::Query`, the credential that travels in the URL.
 //!
-//! `src/client.rs` asserts that `url()` omits it. These assert that the server
+//! `src/client/mod.rs` asserts that `url()` omits it. These assert that the server
 //! receives it, which is the other half of the same claim.
 
 use freyja::{Auth, Client, Dialect, EndpointConfig, GenerateRequest, Message, Role};

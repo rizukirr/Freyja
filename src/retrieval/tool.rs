@@ -1,0 +1,94 @@
+//! The search tool an `Index` offers an agent.
+
+use super::Index;
+use crate::{Budget, Context, Cost, MeteredFuture, Tool, ToolDefinition, ToolError, ToolFuture};
+use serde::Deserialize;
+use serde_json::json;
+
+/// An [`Index`] offered to an agent as a search tool. Made with
+/// [`Index::into_tool`].
+#[derive(Debug, Clone)]
+pub struct IndexTool {
+    index: Index,
+    name: String,
+    description: String,
+    k: usize,
+}
+
+impl IndexTool {
+    pub(super) fn new(index: Index, name: String, description: String, k: usize) -> Self {
+        Self {
+            index,
+            name,
+            description,
+            k,
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct Query {
+    query: String,
+}
+
+impl Tool for IndexTool {
+    fn name(&self) -> &str {
+        &self.name
+    }
+
+    fn definition(&self) -> ToolDefinition {
+        ToolDefinition::new(&self.name, &self.description)
+            .parameters(json!({
+                "type": "object",
+                "properties": {
+                    "query": {
+                        "type": "string",
+                        "description": "What to look for, in plain words."
+                    }
+                },
+                "required": ["query"],
+                "additionalProperties": false
+            }))
+            .strict(true)
+    }
+
+    fn call<'a>(&'a self, arguments: &'a str, cx: &'a Context) -> ToolFuture<'a> {
+        Box::pin(async move { self.call_metered(arguments, cx).await.0 })
+    }
+
+    fn call_metered<'a>(&'a self, arguments: &'a str, cx: &'a Context) -> MeteredFuture<'a> {
+        Box::pin(async move {
+            let query = match serde_json::from_str::<Query>(arguments) {
+                Ok(parsed) => parsed.query,
+                Err(error) => return (Err(ToolError::Arguments(error)), None),
+            };
+            let (hits, usage) = match self.index.search_metered(&query, self.k).await {
+                Ok(found) => found,
+                Err(error) => {
+                    return (
+                        Err(ToolError::Execution(format!("search failed: {error}"))),
+                        None,
+                    );
+                }
+            };
+            if let Some(usage) = &usage {
+                if let Some(budget) = cx.get::<Budget>() {
+                    budget.charge(usage);
+                }
+                if let Some(cost) = cx.get::<Cost>() {
+                    cost.charge(self.index.model(), usage);
+                }
+            }
+            let output = if hits.is_empty() {
+                "no results".to_string()
+            } else {
+                hits.iter()
+                    .enumerate()
+                    .map(|(i, hit)| format!("{}. {}", i + 1, hit.text))
+                    .collect::<Vec<_>>()
+                    .join("\n\n")
+            };
+            (Ok(output), usage)
+        })
+    }
+}

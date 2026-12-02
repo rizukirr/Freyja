@@ -98,12 +98,8 @@ mod agent;
 mod client;
 pub mod dialect;
 pub mod endpoint;
-pub mod error;
-#[cfg(test)]
-mod fixtures;
 mod memory;
 pub mod model;
-mod provider;
 mod retrieval;
 mod storage;
 /// Types and utilities for consuming streaming provider responses.
@@ -118,6 +114,8 @@ pub use agent::{
     Hook, Run, StopReason, Team, ToolCall,
 };
 pub use client::Client;
+pub use client::error;
+pub use client::provider::{Model, ModelFuture};
 pub use dialect::Dialect;
 pub use endpoint::{Auth, EndpointConfig, EndpointPreset, TokenLimitField};
 pub use error::{BODY_IN_MESSAGE, Error, MAX_RETRY_AFTER, TransportError};
@@ -131,7 +129,6 @@ pub use model::{
     MeteredFuture, OutputContent, ReasoningEffort, ResponseFormat, ResponseStatus, Role, Tool,
     ToolChoice, ToolDefinition, ToolError, ToolFuture, Usage, cosine_similarity, strict_schema,
 };
-pub use provider::{Model, ModelFuture};
 pub use retrieval::{EmbedFuture, Embedder, Hit, Index, IndexTool};
 pub use storage::{InMemoryStorage, JsonlStorage, Storage, StorageError, StorageFuture};
 pub use stream::{EventStream, StreamEvent};

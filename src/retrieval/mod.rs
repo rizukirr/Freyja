@@ -1,0 +1,9 @@
+//! Search by meaning over texts you add, for an agent or for your own code.
+
+mod embedder;
+mod index;
+mod tool;
+
+pub use embedder::{EmbedFuture, Embedder};
+pub use index::{Hit, Index};
+pub use tool::IndexTool;

@@ -1,38 +1,9 @@
-//! Search by meaning over texts you add, for an agent or for your own code.
+//! Texts and their vectors, searched by meaning.
 
-use crate::{
-    Budget, Client, Context, Cost, EmbedRequest, Embeddings, Error, MeteredFuture, Tool,
-    ToolDefinition, ToolError, ToolFuture, Usage, cosine_similarity,
-};
-use serde::Deserialize;
-use serde_json::json;
+use super::{Embedder, IndexTool};
+use crate::{EmbedRequest, Embeddings, Error, Usage, cosine_similarity};
 use std::fmt;
-use std::future::Future;
-use std::pin::Pin;
 use std::sync::{Arc, RwLock};
-
-/// The future [`Embedder::embed`] returns.
-pub type EmbedFuture<'a> = Pin<Box<dyn Future<Output = Result<Embeddings, Error>> + Send + 'a>>;
-
-/// Something that turns text into vectors.
-///
-/// [`Client`] is one. Implement it for a test double or a local model.
-pub trait Embedder: Send + Sync {
-    /// Embeds every input of `request`, one vector each, in order.
-    fn embed<'a>(&'a self, request: &'a EmbedRequest) -> EmbedFuture<'a>;
-}
-
-impl Embedder for Client {
-    fn embed<'a>(&'a self, request: &'a EmbedRequest) -> EmbedFuture<'a> {
-        Box::pin(Client::embed(self, request))
-    }
-}
-
-impl<T: Embedder + ?Sized> Embedder for Arc<T> {
-    fn embed<'a>(&'a self, request: &'a EmbedRequest) -> EmbedFuture<'a> {
-        (**self).embed(request)
-    }
-}
 
 /// One text an [`Index`] found, and how close it is to the query, from `-1.0`
 /// to `1.0`.
@@ -188,22 +159,22 @@ impl Index {
     ///
     /// The model sends a `query` and reads the texts back, numbered and
     /// closest first. The tokens spent embedding the query count in the run's
-    /// usage and are charged to a [`Budget`] or a [`Cost`] in the context.
+    /// usage and are charged to a [`crate::Budget`] or a [`crate::Cost`] in the context.
     pub fn into_tool(
         self,
         name: impl Into<String>,
         description: impl Into<String>,
         k: usize,
     ) -> IndexTool {
-        IndexTool {
-            index: self,
-            name: name.into(),
-            description: description.into(),
-            k,
-        }
+        IndexTool::new(self, name.into(), description.into(), k)
     }
 
-    async fn search_metered(
+    /// The embedding model, which prices the tool's queries.
+    pub(super) fn model(&self) -> &str {
+        &self.model
+    }
+
+    pub(super) async fn search_metered(
         &self,
         query: &str,
         k: usize,
@@ -240,82 +211,5 @@ impl fmt::Debug for Index {
             .field("model", &self.model)
             .field("len", &self.len())
             .finish_non_exhaustive()
-    }
-}
-
-/// An [`Index`] offered to an agent as a search tool. Made with
-/// [`Index::into_tool`].
-#[derive(Debug, Clone)]
-pub struct IndexTool {
-    index: Index,
-    name: String,
-    description: String,
-    k: usize,
-}
-
-#[derive(Deserialize)]
-struct Query {
-    query: String,
-}
-
-impl Tool for IndexTool {
-    fn name(&self) -> &str {
-        &self.name
-    }
-
-    fn definition(&self) -> ToolDefinition {
-        ToolDefinition::new(&self.name, &self.description)
-            .parameters(json!({
-                "type": "object",
-                "properties": {
-                    "query": {
-                        "type": "string",
-                        "description": "What to look for, in plain words."
-                    }
-                },
-                "required": ["query"],
-                "additionalProperties": false
-            }))
-            .strict(true)
-    }
-
-    fn call<'a>(&'a self, arguments: &'a str, cx: &'a Context) -> ToolFuture<'a> {
-        Box::pin(async move { self.call_metered(arguments, cx).await.0 })
-    }
-
-    fn call_metered<'a>(&'a self, arguments: &'a str, cx: &'a Context) -> MeteredFuture<'a> {
-        Box::pin(async move {
-            let query = match serde_json::from_str::<Query>(arguments) {
-                Ok(parsed) => parsed.query,
-                Err(error) => return (Err(ToolError::Arguments(error)), None),
-            };
-            let (hits, usage) = match self.index.search_metered(&query, self.k).await {
-                Ok(found) => found,
-                Err(error) => {
-                    return (
-                        Err(ToolError::Execution(format!("search failed: {error}"))),
-                        None,
-                    );
-                }
-            };
-            if let Some(usage) = &usage {
-                if let Some(budget) = cx.get::<Budget>() {
-                    budget.charge(usage);
-                }
-                if let Some(cost) = cx.get::<Cost>() {
-                    cost.charge(&self.index.model, usage);
-                }
-            }
-            let output = if hits.is_empty() {
-                "no results".to_string()
-            } else {
-                hits.iter()
-                    .enumerate()
-                    .map(|(i, hit)| format!("{}. {}", i + 1, hit.text))
-                    .collect::<Vec<_>>()
-                    .join("\n\n")
-            };
-            (Ok(output), usage)
-        })
     }
 }

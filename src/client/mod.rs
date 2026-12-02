@@ -1,5 +1,8 @@
 //! The public client API.
 
+pub mod error;
+pub(crate) mod provider;
+
 use crate::dialect::{Dialect, WireDialect};
 use crate::endpoint::{Auth, EndpointConfig};
 use crate::error::Error;

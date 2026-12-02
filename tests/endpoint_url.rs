@@ -1,6 +1,6 @@
 //! Wire-level checks that the URL a request is sent to is well formed.
 //!
-//! `src/client.rs` asserts what `url()` builds; these assert what arrives, so
+//! `src/client/mod.rs` asserts what `url()` builds; these assert what arrives, so
 //! a path or query mangled between the builder and the socket is caught.
 
 use freyja::{Client, Dialect, EndpointConfig, GenerateRequest, Message, Role};
