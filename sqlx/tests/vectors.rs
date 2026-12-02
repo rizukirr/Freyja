@@ -4,7 +4,7 @@
 
 #![cfg(feature = "pgvector")]
 
-use freyja::VectorStore;
+use freyja::{Document, VectorStore};
 use freyja_sqlx::PgVectorStore;
 use sqlx::PgPool;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -65,8 +65,13 @@ async fn collections_do_not_see_each_other() {
 
     // Many vectors elsewhere sit nearer the query than any of mine, so a
     // search that filtered after a plain index scan would come back short.
-    let crowd: Vec<(String, Vec<f32>)> = (0..2000)
-        .map(|i| (format!("theirs {i}"), vec![1.0, (i as f32) * 1e-4, 0.0]))
+    let crowd: Vec<(Document, Vec<f32>)> = (0..2000)
+        .map(|i| {
+            (
+                format!("theirs {i}").into(),
+                vec![1.0, (i as f32) * 1e-4, 0.0],
+            )
+        })
         .collect();
     theirs.insert(crowd).await.unwrap();
     mine.insert(vec![

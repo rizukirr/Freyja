@@ -84,11 +84,31 @@ impl Tool for IndexTool {
             } else {
                 hits.iter()
                     .enumerate()
-                    .map(|(i, hit)| format!("{}. {}", i + 1, hit.text))
+                    .map(|(i, hit)| {
+                        format!("{}. {}{}", i + 1, hit.text, metadata_lines(&hit.metadata))
+                    })
                     .collect::<Vec<_>>()
                     .join("\n\n")
             };
             (Ok(output), usage)
         })
+    }
+}
+
+/// The metadata of a hit as the model reads it: one indented `key: value`
+/// line per field of an object, or the JSON of anything else. Nothing for
+/// an empty object or null.
+fn metadata_lines(metadata: &serde_json::Value) -> String {
+    use serde_json::Value;
+    match metadata {
+        Value::Null => String::new(),
+        Value::Object(fields) => fields
+            .iter()
+            .map(|(key, value)| match value {
+                Value::String(text) => format!("\n   {key}: {text}"),
+                other => format!("\n   {key}: {other}"),
+            })
+            .collect(),
+        other => format!("\n   {other}"),
     }
 }

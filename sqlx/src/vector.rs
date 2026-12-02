@@ -1,6 +1,6 @@
 //! Vectors for a `freyja::Index`, kept in Postgres with pgvector.
 
-use freyja::{Hit, StorageFuture, VectorStore};
+use freyja::{Document, Hit, StorageFuture, VectorStore};
 use sqlx::{AssertSqlSafe, PgPool};
 
 /// The vectors of a [`freyja::Index`], kept in Postgres with the pgvector
@@ -63,8 +63,13 @@ impl PgVectorStore {
             format!(
                 "CREATE TABLE IF NOT EXISTS freyja_vectors (id BIGSERIAL PRIMARY KEY, \
                  collection TEXT NOT NULL, text TEXT NOT NULL, \
+                 metadata JSONB NOT NULL DEFAULT '{{}}', \
                  embedding vector({dimensions}) NOT NULL)"
             ),
+            // A table made before metadata existed gains the column.
+            "ALTER TABLE freyja_vectors \
+             ADD COLUMN IF NOT EXISTS metadata JSONB NOT NULL DEFAULT '{}'"
+                .to_string(),
             "CREATE INDEX IF NOT EXISTS freyja_vectors_by_collection \
              ON freyja_vectors (collection)"
                 .to_string(),
@@ -116,19 +121,26 @@ fn literal(vector: &[f32]) -> String {
 }
 
 impl VectorStore for PgVectorStore {
-    fn insert(&self, entries: Vec<(String, Vec<f32>)>) -> StorageFuture<'_, ()> {
+    fn insert(&self, entries: Vec<(Document, Vec<f32>)>) -> StorageFuture<'_, ()> {
         Box::pin(async move {
-            let (texts, vectors): (Vec<String>, Vec<String>) = entries
-                .into_iter()
-                .map(|(text, vector)| (text, literal(&vector)))
-                .unzip();
+            let mut texts = Vec::with_capacity(entries.len());
+            let mut metadata = Vec::with_capacity(entries.len());
+            let mut vectors = Vec::with_capacity(entries.len());
+            for (document, vector) in entries {
+                metadata.push(document.metadata.to_string());
+                texts.push(document.text);
+                vectors.push(literal(&vector));
+            }
             // One statement, so a batch is stored whole or not at all.
+            // Metadata goes as JSON text and is cast, like the vectors.
             sqlx::query(
-                "INSERT INTO freyja_vectors (collection, text, embedding) \
-                 SELECT $1, t, e::vector FROM UNNEST($2::text[], $3::text[]) AS u(t, e)",
+                "INSERT INTO freyja_vectors (collection, text, metadata, embedding) \
+                 SELECT $1, t, m::jsonb, e::vector \
+                 FROM UNNEST($2::text[], $3::text[], $4::text[]) AS u(t, m, e)",
             )
             .bind(&self.collection)
             .bind(texts)
+            .bind(metadata)
             .bind(vectors)
             .execute(&self.pool)
             .await?;
@@ -145,8 +157,9 @@ impl VectorStore for PgVectorStore {
             sqlx::query("SET LOCAL hnsw.iterative_scan = strict_order")
                 .execute(&mut *tx)
                 .await?;
-            let rows: Vec<(String, f32)> = sqlx::query_as(
-                "SELECT text, (1 - (embedding <=> $2::vector))::real FROM freyja_vectors \
+            let rows: Vec<(String, String, f32)> = sqlx::query_as(
+                "SELECT text, metadata::text, (1 - (embedding <=> $2::vector))::real \
+                 FROM freyja_vectors \
                  WHERE collection = $1 ORDER BY embedding <=> $2::vector LIMIT $3",
             )
             .bind(&self.collection)
@@ -155,10 +168,11 @@ impl VectorStore for PgVectorStore {
             .fetch_all(&mut *tx)
             .await?;
             tx.commit().await?;
-            Ok(rows
-                .into_iter()
-                .map(|(text, score)| Hit::new(text, score))
-                .collect())
+            rows.into_iter()
+                .map(|(text, metadata, score)| {
+                    Ok(Hit::new(text, score).metadata(serde_json::from_str(&metadata)?))
+                })
+                .collect()
         })
     }
 
