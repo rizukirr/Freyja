@@ -2,6 +2,7 @@
 
 pub mod error;
 pub(crate) mod provider;
+pub(crate) mod retry;
 
 use crate::dialect::{Dialect, WireDialect};
 use crate::endpoint::{Auth, EndpointConfig};
