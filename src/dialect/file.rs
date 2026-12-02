@@ -60,6 +60,7 @@ pub(crate) fn link_media_type(url: &str) -> Option<&'static str> {
 /// type. Any other type is sent as the part after the slash, and the
 /// endpoint answers.
 pub(crate) fn audio_format(media_type: &str) -> &str {
+    let media_type = essence(media_type);
     match media_type.to_ascii_lowercase().as_str() {
         "audio/wav" | "audio/x-wav" | "audio/wave" => "wav",
         "audio/mpeg" | "audio/mp3" => "mp3",
@@ -69,10 +70,15 @@ pub(crate) fn audio_format(media_type: &str) -> &str {
     }
 }
 
+/// The type without parameters: `text/plain` of `text/plain; charset=utf-8`.
+pub(crate) fn essence(media_type: &str) -> &str {
+    media_type.split(';').next().unwrap_or(media_type).trim()
+}
+
 fn extension(media_type: &str) -> Option<&'static str> {
     TYPES
         .iter()
-        .find(|(known, _)| known.eq_ignore_ascii_case(media_type))
+        .find(|(known, _)| known.eq_ignore_ascii_case(essence(media_type)))
         .map(|(_, extension)| *extension)
 }
 
@@ -127,5 +133,7 @@ mod tests {
         assert_eq!(audio_format("audio/mpeg"), "mp3");
         assert_eq!(audio_format("audio/x-wav"), "wav");
         assert_eq!(audio_format("audio/flac"), "flac");
+        assert_eq!(audio_format("audio/wav; codecs=1"), "wav");
+        assert_eq!(name("application/pdf; version=1.7"), "document.pdf");
     }
 }

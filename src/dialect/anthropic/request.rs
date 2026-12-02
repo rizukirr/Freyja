@@ -350,7 +350,7 @@ fn document_source<'a>(
     Ok(match file::source(url, config)? {
         file::Source::Link(url) => DocumentSourceWire::Url { url },
         file::Source::Data { media_type, data }
-            if media_type.eq_ignore_ascii_case("text/plain") =>
+            if file::essence(media_type).eq_ignore_ascii_case("text/plain") =>
         {
             use base64::Engine;
             let text = base64::engine::general_purpose::STANDARD
@@ -430,6 +430,16 @@ mod tests {
             json["messages"][0]["content"][0]["source"],
             serde_json::json!({"type": "text", "media_type": "text/plain", "data": "hi"})
         );
+    }
+
+    #[test]
+    fn plain_text_with_a_charset_still_goes_as_text() {
+        let request = GenerateRequest::new().message(Message::new(
+            Role::User,
+            vec![InputContent::file("hi", "text/plain; charset=utf-8")],
+        ));
+        let json = serde_json::to_value(Request::build(&request, &config()).unwrap()).unwrap();
+        assert_eq!(json["messages"][0]["content"][0]["source"]["type"], "text");
     }
 
     #[test]
