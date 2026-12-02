@@ -9,7 +9,7 @@ license = "MIT"
 description = "Postgres, MySQL and SQLite storage for freyja conversations, through sqlx"
 repository = "https://github.com/rizukirr/Freyja"
 documentation = "https://docs.rs/freyja-sqlx"
-keywords = ["llm", "ai", "agent", "postgres", "mysql"]
+keywords = ["llm", "ai", "agent", "postgres", "pgvector"]
 categories = ["database", "asynchronous"]
 
 # No database and no runtime is chosen here. Pick the database with a feature,
@@ -21,6 +21,9 @@ postgres = ["sqlx/postgres"]
 # using caching_sha2_password then needs TLS for a first login. Enable
 # `sqlx/mysql-rsa` yourself to allow it over plain TCP.
 mysql = ["sqlx/mysql"]
+# Index vectors in Postgres. The database needs the pgvector extension, 0.8
+# or later.
+pgvector = ["postgres"]
 
 [dependencies]
 freyja = { version = "0.6.3", path = ".." }

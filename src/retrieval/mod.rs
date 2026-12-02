@@ -2,8 +2,10 @@
 
 mod embedder;
 mod index;
+mod store;
 mod tool;
 
 pub use embedder::{EmbedFuture, Embedder};
 pub use index::{Hit, Index};
+pub use store::{InMemoryVectors, VectorStore};
 pub use tool::IndexTool;

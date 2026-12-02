@@ -7,6 +7,6 @@ mod scripted;
 #[cfg(test)]
 pub(crate) mod fixtures;
 
-pub use conformance::storage_conformance;
+pub use conformance::{storage_conformance, vector_store_conformance};
 pub use recorder::Recorder;
 pub use scripted::ScriptedModel;
