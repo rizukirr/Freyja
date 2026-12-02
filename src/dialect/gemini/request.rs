@@ -114,6 +114,15 @@ enum ContentWire<'a> {
         #[serde(skip_serializing_if = "Option::is_none")]
         mime_type: Option<&'a str>,
     },
+    /// The same shape as a document.
+    Audio {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        uri: Option<&'a str>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        data: Option<&'a str>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        mime_type: Option<&'a str>,
+    },
 }
 
 #[derive(Serialize)]
@@ -209,24 +218,34 @@ impl<'a> Request<'a> {
                         }
                         pending.push(ContentWire::Image { uri: url });
                     }
-                    InputContent::FileUrl(url) => {
+                    // Files and audio share a shape, and Gemini's turn rule.
+                    InputContent::FileUrl(url) | InputContent::AudioUrl(url) => {
                         if message.role == Role::Tool {
                             return Err(Error::InvalidRequest {
                                 endpoint: config.name.clone(),
                                 message: "tool messages may only contain tool results".into(),
                             });
                         }
-                        pending.push(match file::source(url, config)? {
-                            file::Source::Data { media_type, data } => ContentWire::Document {
-                                uri: None,
-                                data: Some(data),
-                                mime_type: Some(media_type),
-                            },
-                            file::Source::Link(link) => ContentWire::Document {
-                                uri: Some(link),
-                                data: None,
-                                mime_type: file::link_media_type(link),
-                            },
+                        let (uri, data, mime_type) = match file::source(url, config)? {
+                            file::Source::Data { media_type, data } => {
+                                (None, Some(data), Some(media_type))
+                            }
+                            file::Source::Link(link) => {
+                                (Some(link), None, file::link_media_type(link))
+                            }
+                        };
+                        pending.push(if matches!(part, InputContent::AudioUrl(_)) {
+                            ContentWire::Audio {
+                                uri,
+                                data,
+                                mime_type,
+                            }
+                        } else {
+                            ContentWire::Document {
+                                uri,
+                                data,
+                                mime_type,
+                            }
                         });
                     }
                     InputContent::ToolCall {
@@ -516,6 +535,27 @@ mod tests {
     /// The shipped endpoint for this dialect, so tests cover the real defaults.
     fn config() -> EndpointConfig {
         EndpointPreset::Gemini.config()
+    }
+
+    #[test]
+    fn audio_goes_as_an_audio_part() {
+        let request = GenerateRequest::new().message(Message::new(
+            Role::User,
+            vec![
+                InputContent::audio(b"RIFF", "audio/wav"),
+                InputContent::AudioUrl("https://e.test/a.mp3".into()),
+            ],
+        ));
+        let json = serde_json::to_value(Request::build(&request, &config()).unwrap()).unwrap();
+        let content = &json["input"][0]["content"];
+        assert_eq!(
+            content[0],
+            serde_json::json!({"type": "audio", "data": "UklGRg==", "mime_type": "audio/wav"})
+        );
+        assert_eq!(
+            content[1],
+            serde_json::json!({"type": "audio", "uri": "https://e.test/a.mp3", "mime_type": "audio/mpeg"})
+        );
     }
 
     fn files(role: Role) -> GenerateRequest {

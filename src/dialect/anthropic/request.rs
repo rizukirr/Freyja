@@ -181,6 +181,9 @@ impl<'a> Request<'a> {
                             source: image_source(url, config)?,
                         }));
                     }
+                    InputContent::AudioUrl(_) => {
+                        return Err(refusal::unsupported(config, refusal::AUDIO_INPUT));
+                    }
                     // Any role. Verified live: a document on an assistant
                     // turn was accepted, where an image is refused.
                     InputContent::FileUrl(url) => {
@@ -377,6 +380,18 @@ mod tests {
     /// The shipped endpoint for this dialect, so tests cover the real defaults.
     fn config() -> EndpointConfig {
         EndpointPreset::Anthropic.config()
+    }
+
+    #[test]
+    fn audio_is_refused() {
+        let request = GenerateRequest::new().message(Message::new(
+            Role::User,
+            vec![InputContent::audio(b"RIFF", "audio/wav")],
+        ));
+        let error = Request::build(&request, &config()).err().unwrap();
+        assert!(
+            matches!(error, Error::UnsupportedCapability { capability, .. } if capability == refusal::AUDIO_INPUT)
+        );
     }
 
     fn files(role: Role) -> GenerateRequest {

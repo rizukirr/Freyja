@@ -150,6 +150,7 @@ fn render(messages: &[Message]) -> String {
                 InputContent::Text(text) => format!("{speaker}: {text}"),
                 InputContent::ImageUrl(_) => format!("{speaker}: [image]"),
                 InputContent::FileUrl(_) => format!("{speaker}: [file]"),
+                InputContent::AudioUrl(_) => format!("{speaker}: [audio]"),
                 InputContent::ToolCall {
                     name, arguments, ..
                 } => format!("{speaker} called {name} with {arguments}"),

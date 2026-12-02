@@ -8,6 +8,7 @@ Notable changes per release. Freyja is pre-1.0, so a minor version may break.
 
 - `InputContent::FileUrl` sends a file the model reads, such as a PDF, by data URI or by link, on OpenAI, OpenAI Chat Completions, Anthropic and Gemini. `InputContent::file(bytes, media_type)` makes one from bytes.
 - `InputContent::image(bytes, media_type)` makes an image part from bytes.
+- `InputContent::AudioUrl` sends a recording the model listens to, on Gemini and on OpenAI Chat Completions with an audio model. `InputContent::audio(bytes, media_type)` makes one from bytes. Anthropic has no audio input and refuses it as `audio input`.
 - A file on a turn the provider refuses is `UnsupportedCapability` with `files outside user messages`, and a link on OpenAI Chat Completions is `UnsupportedCapability` with `files given as links`.
 
 ## 0.7.0 - 2026-12-02
