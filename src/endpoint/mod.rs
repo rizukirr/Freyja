@@ -66,6 +66,7 @@ pub enum TokenLimitField {
 /// assert_eq!(config.auth, Auth::Header("x-api-key"));
 /// ```
 #[derive(Clone)]
+#[non_exhaustive]
 pub struct EndpointConfig {
     /// Which wire format this endpoint speaks.
     pub dialect: Dialect,

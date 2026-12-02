@@ -177,3 +177,30 @@ async fn an_index_over_a_filled_store_searches_without_adding() {
     assert_eq!(hits[0].text, "Refunds take five days.");
     assert_eq!(embedder.requests.load(Ordering::Relaxed), 1);
 }
+
+#[tokio::test]
+async fn the_hash_embedder_finds_the_text_sharing_the_most_words() {
+    use freyja::testing::HashEmbedder;
+
+    let index = Index::new(HashEmbedder, "hash");
+    index
+        .add([
+            "Refunds are paid within five days",
+            "We ship to every country in Europe",
+            "The office is closed on public holidays",
+        ])
+        .await
+        .unwrap();
+    let hits = index
+        .search("how many days until refunds are paid", 1)
+        .await
+        .unwrap();
+    assert_eq!(hits[0].text, "Refunds are paid within five days");
+
+    // The same text gets the same vector every time, and a request can ask
+    // for another size.
+    let request = EmbedRequest::new("hash", ["Hi there", "hi THERE"]).dimensions(8);
+    let embeddings = HashEmbedder.embed(&request).await.unwrap();
+    assert_eq!(embeddings.vectors[0].len(), 8);
+    assert_eq!(embeddings.vectors[0], embeddings.vectors[1]);
+}

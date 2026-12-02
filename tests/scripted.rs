@@ -128,3 +128,37 @@ async fn an_empty_script_returns_invalid_response() {
         Error::InvalidResponse { ref message, .. } if message.contains("ran out")
     ));
 }
+
+#[tokio::test]
+async fn a_scripted_error_fails_that_call_and_the_script_goes_on() {
+    let model = ScriptedModel::new()
+        .error(Error::RateLimit {
+            endpoint: "scripted".into(),
+            retry_after: Some(std::time::Duration::from_secs(2)),
+            body: "slow down".into(),
+        })
+        .text("hi");
+    let agent = Agent::new(model);
+    let error = agent.ask("hi").await.unwrap_err();
+    assert!(error.is_retryable(), "{error}");
+    assert_eq!(error.retry_after(), Some(std::time::Duration::from_secs(2)));
+    assert_eq!(agent.ask("hi").await.unwrap().answer, "hi");
+}
+
+#[tokio::test]
+async fn usage_applies_to_the_response_added_last() {
+    let model = ScriptedModel::new()
+        .tool_call("add", json!({"a": 1, "b": 2}))
+        .usage(100, 10)
+        .text("3")
+        .usage(120, 5);
+    let run = Agent::new(model).tool(add).ask("hi").await.unwrap();
+    assert_eq!(run.usage.input_tokens, 220);
+    assert_eq!(run.usage.output_tokens, 15);
+}
+
+#[test]
+#[should_panic(expected = "usage applies to the response added last")]
+fn usage_with_nothing_added_panics() {
+    let _ = ScriptedModel::new().usage(1, 1);
+}
