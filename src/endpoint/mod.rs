@@ -154,6 +154,9 @@ pub struct EndpointConfig {
     /// ecosystem implements. Point that dialect at OpenAI itself and you want
     /// [`TokenLimitField::MaxCompletionTokens`] instead.
     pub token_limit_field: TokenLimitField,
+    /// Whether to ask the endpoint to cache the prompt, on the dialects that
+    /// need asking. On by default. See [`EndpointConfig::prompt_cache`].
+    pub prompt_cache: bool,
 }
 
 /// Whether [`EndpointConfig::build_url`] prints a credential-shaped query
@@ -263,6 +266,7 @@ impl EndpointConfig {
             secret_query: HashSet::new(),
             extra_body: serde_json::Map::new(),
             token_limit_field: TokenLimitField::MaxTokens,
+            prompt_cache: true,
         }
     }
 
@@ -452,6 +456,27 @@ impl EndpointConfig {
             panic!("body expects a JSON object, got {fields}");
         };
         crate::model::merge_into(&mut self.extra_body, &fields);
+        self
+    }
+
+    /// Whether to ask the endpoint to cache the prompt. On by default.
+    ///
+    /// Only [`Dialect::Anthropic`] needs asking: it caches nothing without a
+    /// `cache_control` marker, which Freyja sends on every request so each
+    /// turn reads the transcript the last one wrote. OpenAI and Gemini cache
+    /// on their own and ignore this. A cache read costs a tenth of the input
+    /// price and a write a quarter more, and a cache lasts five minutes
+    /// unused, so turn it off for single requests that are never repeated,
+    /// or for an endpoint speaking the dialect that rejects the field.
+    ///
+    /// ```
+    /// use freyja::EndpointPreset;
+    ///
+    /// let config = EndpointPreset::Anthropic.config().prompt_cache(false);
+    /// assert!(!config.prompt_cache);
+    /// ```
+    pub fn prompt_cache(mut self, on: bool) -> Self {
+        self.prompt_cache = on;
         self
     }
 

@@ -10,6 +10,9 @@ Notable changes per release. Freyja is pre-1.0, so a minor version may break.
 - `InputContent::image(bytes, media_type)` makes an image part from bytes.
 - `InputContent::AudioUrl` sends a recording the model listens to, on Gemini and on OpenAI Chat Completions with an audio model. `InputContent::audio(bytes, media_type)` makes one from bytes. Anthropic has no audio input and refuses it as `audio input`.
 - A file on a turn the provider refuses is `UnsupportedCapability` with `files outside user messages`, and a link on OpenAI Chat Completions is `UnsupportedCapability` with `files given as links`.
+- Anthropic requests ask for prompt caching with a top-level `cache_control`, so each turn reads the transcript the last one wrote at a tenth of the input price. `EndpointConfig::prompt_cache(false)` turns it off. OpenAI and Gemini cache on their own.
+- `Usage::cached_input_tokens` and `Usage::cache_write_tokens` report the cached part of the input on all four dialects, and `Usage::cached(read, written)` sets them. `Usage` implements `+=`.
+- `Cost` prices cache reads at a tenth of the input price and writes at a quarter more, and `Cost::cache_rates(read, write)` changes both.
 
 ### Fixed
 

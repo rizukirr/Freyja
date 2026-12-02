@@ -204,9 +204,7 @@ impl Index {
             let texts = chunk.iter().map(|document| document.text.clone()).collect();
             let embeddings = self.embed(texts).await?;
             if let Some(more) = embeddings.usage {
-                let total = usage.get_or_insert(Usage::new(0, 0));
-                total.input_tokens += more.input_tokens;
-                total.total_tokens += more.total_tokens;
+                *usage.get_or_insert_default() += more;
             }
             self.store
                 .insert(chunk.iter().cloned().zip(embeddings.vectors).collect())

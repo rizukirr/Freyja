@@ -25,6 +25,9 @@ struct UsageWire {
     input_tokens: u64,
     output_tokens: u64,
     total_tokens: u64,
+    /// `cached_tokens` and `cache_write_tokens`.
+    #[serde(default)]
+    input_tokens_details: Value,
 }
 
 impl From<Response> for GenerateResponse {
@@ -37,9 +40,15 @@ impl From<Response> for GenerateResponse {
             status: parse_status(value.status),
             content,
             usage: value.usage.map(|u| Usage {
-                input_tokens: u.input_tokens,
-                output_tokens: u.output_tokens,
                 total_tokens: u.total_tokens,
+                ..Usage::new(u.input_tokens, u.output_tokens).cached(
+                    u.input_tokens_details["cached_tokens"]
+                        .as_u64()
+                        .unwrap_or(0),
+                    u.input_tokens_details["cache_write_tokens"]
+                        .as_u64()
+                        .unwrap_or(0),
+                )
             }),
             provider_metadata: Some(Value::Object(value.extra)),
         }
@@ -118,6 +127,30 @@ mod tests {
     use super::*;
     use crate::dialect::openai_responses::request::Request;
     use crate::{EndpointPreset, GenerateRequest, Message, Role};
+
+    /// The usage OpenAI returned for the second of two identical requests.
+    #[test]
+    fn reads_cached_and_written_tokens() {
+        let wire: Response = serde_json::from_value(serde_json::json!({
+            "id": "resp_1", "model": "gpt-test", "status": "completed", "output": [],
+            "usage": {
+                "input_tokens": 7518,
+                "input_tokens_details": {"cache_write_tokens": 0, "cached_tokens": 7515},
+                "output_tokens": 5,
+                "total_tokens": 7523
+            }
+        }))
+        .unwrap();
+        let usage = GenerateResponse::from(wire).usage.unwrap();
+        assert_eq!(
+            (
+                usage.input_tokens,
+                usage.cached_input_tokens,
+                usage.cache_write_tokens
+            ),
+            (7518, 7515, 0)
+        );
+    }
 
     #[test]
     fn normalizes_openai_response() {

@@ -27,11 +27,7 @@ impl Agent {
         cx: &Context,
         sink: Option<&mut (dyn FnMut(AgentEvent) + Send + '_)>,
     ) -> Result<Run, Error> {
-        let zero = Usage {
-            input_tokens: 0,
-            output_tokens: 0,
-            total_tokens: 0,
-        };
+        let zero = Usage::default();
         Self::spanned(self.run_inner(messages, cx, sink, zero, false)).await
     }
 
@@ -213,9 +209,7 @@ impl Agent {
 
             turns += 1;
             if let Some(turn_usage) = response.usage {
-                usage.input_tokens += turn_usage.input_tokens;
-                usage.output_tokens += turn_usage.output_tokens;
-                usage.total_tokens += turn_usage.total_tokens;
+                usage += turn_usage;
                 if let Some(budget) = cx.get::<Budget>() {
                     budget.charge(&turn_usage);
                 }
@@ -398,9 +392,7 @@ impl Agent {
         let mut tool_stop = None;
         for (call, (output, stopped, tool_usage)) in calls.iter().zip(outputs) {
             if let Some(tool_usage) = tool_usage {
-                usage.input_tokens += tool_usage.input_tokens;
-                usage.output_tokens += tool_usage.output_tokens;
-                usage.total_tokens += tool_usage.total_tokens;
+                *usage += tool_usage;
             }
             if tool_stop.is_none() {
                 tool_stop = stopped;

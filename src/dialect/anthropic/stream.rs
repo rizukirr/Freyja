@@ -32,6 +32,8 @@ pub(crate) struct Decoder {
     /// with any `input_json_delta` text that arrives after the start frame.
     opaque: HashMap<usize, (Value, String)>,
     input_tokens: u64,
+    cache_read: u64,
+    cache_write: u64,
 }
 
 impl StreamDecoder for Decoder {
@@ -67,9 +69,11 @@ impl StreamDecoder for Decoder {
                 // neutral input total; reading input_tokens alone under-reports
                 // a cached prompt by orders of magnitude.
                 let usage = &message["usage"];
+                self.cache_read = usage["cache_read_input_tokens"].as_u64().unwrap_or(0);
+                self.cache_write = usage["cache_creation_input_tokens"].as_u64().unwrap_or(0);
                 self.input_tokens = usage["input_tokens"].as_u64().unwrap_or(0)
-                    + usage["cache_creation_input_tokens"].as_u64().unwrap_or(0)
-                    + usage["cache_read_input_tokens"].as_u64().unwrap_or(0);
+                    + self.cache_write
+                    + self.cache_read;
                 out.push(RawDelta::Meta {
                     id: message["id"].as_str().map(str::to_string),
                     model: message["model"].as_str().map(str::to_string),
@@ -182,11 +186,8 @@ impl StreamDecoder for Decoder {
                 // `output_tokens` still yields usage.
                 let usage = value.get("usage").map(|usage| {
                     let output_tokens = usage["output_tokens"].as_u64().unwrap_or(0);
-                    Usage {
-                        input_tokens: self.input_tokens,
-                        output_tokens,
-                        total_tokens: self.input_tokens + output_tokens,
-                    }
+                    Usage::new(self.input_tokens, output_tokens)
+                        .cached(self.cache_read, self.cache_write)
                 });
                 out.push(RawDelta::Meta {
                     id: None,

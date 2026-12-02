@@ -146,6 +146,24 @@ pub struct Usage {
     pub output_tokens: u64,
     /// Total billed tokens.
     pub total_tokens: u64,
+    /// The part of `input_tokens` read from the provider's prompt cache,
+    /// which providers bill at a fraction of the input price.
+    #[serde(default)]
+    pub cached_input_tokens: u64,
+    /// The part of `input_tokens` written to the prompt cache for later
+    /// requests to read. Anthropic bills it above the input price.
+    #[serde(default)]
+    pub cache_write_tokens: u64,
+}
+
+impl std::ops::AddAssign for Usage {
+    fn add_assign(&mut self, other: Self) {
+        self.input_tokens += other.input_tokens;
+        self.output_tokens += other.output_tokens;
+        self.total_tokens += other.total_tokens;
+        self.cached_input_tokens += other.cached_input_tokens;
+        self.cache_write_tokens += other.cache_write_tokens;
+    }
 }
 
 impl Usage {
@@ -156,7 +174,17 @@ impl Usage {
             input_tokens,
             output_tokens,
             total_tokens: input_tokens + output_tokens,
+            cached_input_tokens: 0,
+            cache_write_tokens: 0,
         }
+    }
+
+    /// Sets how much of `input_tokens` was read from and written to the
+    /// prompt cache.
+    pub fn cached(mut self, read: u64, written: u64) -> Self {
+        self.cached_input_tokens = read;
+        self.cache_write_tokens = written;
+        self
     }
 }
 

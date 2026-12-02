@@ -47,10 +47,19 @@ impl StreamDecoder for Decoder {
         // Every field of `UsageWire` in response.rs is `#[serde(default)]`, so
         // the parser turns a partial usage object into zeros rather than into no
         // usage at all. Default the same way instead of collapsing to None.
-        let usage = value.get("usage").map(|usage| Usage {
-            input_tokens: usage["prompt_tokens"].as_u64().unwrap_or(0),
-            output_tokens: usage["completion_tokens"].as_u64().unwrap_or(0),
-            total_tokens: usage["total_tokens"].as_u64().unwrap_or(0),
+        let usage = value.get("usage").map(|usage| {
+            let details = &usage["prompt_tokens_details"];
+            Usage {
+                total_tokens: usage["total_tokens"].as_u64().unwrap_or(0),
+                ..Usage::new(
+                    usage["prompt_tokens"].as_u64().unwrap_or(0),
+                    usage["completion_tokens"].as_u64().unwrap_or(0),
+                )
+                .cached(
+                    details["cached_tokens"].as_u64().unwrap_or(0),
+                    details["cache_write_tokens"].as_u64().unwrap_or(0),
+                )
+            }
         });
 
         let choice = &value["choices"][0];

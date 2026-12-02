@@ -60,6 +60,10 @@ struct UsageWire {
     completion_tokens: u64,
     #[serde(default)]
     total_tokens: u64,
+    /// `cached_tokens` and `cache_write_tokens`, which compatible endpoints
+    /// mostly leave out.
+    #[serde(default)]
+    prompt_tokens_details: Value,
 }
 
 impl From<Response> for GenerateResponse {
@@ -104,9 +108,15 @@ impl From<Response> for GenerateResponse {
             status,
             content,
             usage: value.usage.map(|u| Usage {
-                input_tokens: u.prompt_tokens,
-                output_tokens: u.completion_tokens,
                 total_tokens: u.total_tokens,
+                ..Usage::new(u.prompt_tokens, u.completion_tokens).cached(
+                    u.prompt_tokens_details["cached_tokens"]
+                        .as_u64()
+                        .unwrap_or(0),
+                    u.prompt_tokens_details["cache_write_tokens"]
+                        .as_u64()
+                        .unwrap_or(0),
+                )
             }),
             provider_metadata: Some(Value::Object(extra)),
         }
@@ -146,6 +156,25 @@ mod tests {
     fn config() -> EndpointConfig {
         EndpointConfig::new(Dialect::OpenAiChat, "test-endpoint", "https://api.test/v1")
             .default_model("test-model")
+    }
+
+    /// The usage OpenAI returned for the first of two identical requests.
+    #[test]
+    fn reads_cached_and_written_tokens() {
+        let wire: Response = serde_json::from_value(serde_json::json!({
+            "id": "chatcmpl-1", "model": "gpt-test",
+            "choices": [{"index": 0, "message": {"role": "assistant", "content": "hi"}, "finish_reason": "stop"}],
+            "usage": {
+                "prompt_tokens": 7518, "completion_tokens": 4, "total_tokens": 7522,
+                "prompt_tokens_details": {"cached_tokens": 0, "cache_write_tokens": 7515}
+            }
+        }))
+        .unwrap();
+        let usage = GenerateResponse::from(wire).usage.unwrap();
+        assert_eq!(
+            (usage.cached_input_tokens, usage.cache_write_tokens),
+            (0, 7515)
+        );
     }
 
     #[test]
