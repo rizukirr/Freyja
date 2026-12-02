@@ -46,11 +46,10 @@ impl From<Response> for GenerateResponse {
                 + u.cache_creation_input_tokens.unwrap_or(0)
                 + u.cache_read_input_tokens.unwrap_or(0);
             let output_tokens = u.output_tokens.unwrap_or(0);
-            Usage {
-                input_tokens,
-                output_tokens,
-                total_tokens: input_tokens + output_tokens,
-            }
+            Usage::new(input_tokens, output_tokens).cached(
+                u.cache_read_input_tokens.unwrap_or(0),
+                u.cache_creation_input_tokens.unwrap_or(0),
+            )
         });
 
         Self {

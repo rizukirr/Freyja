@@ -154,9 +154,12 @@ impl StreamDecoder for Decoder {
             "interaction.completed" | "interaction.failed" | "interaction.incomplete" => {
                 let interaction = &value["interaction"];
                 let usage = interaction.get("usage").map(|usage| Usage {
-                    input_tokens: usage["total_input_tokens"].as_u64().unwrap_or(0),
-                    output_tokens: usage["total_output_tokens"].as_u64().unwrap_or(0),
                     total_tokens: usage["total_tokens"].as_u64().unwrap_or(0),
+                    ..Usage::new(
+                        usage["total_input_tokens"].as_u64().unwrap_or(0),
+                        usage["total_output_tokens"].as_u64().unwrap_or(0),
+                    )
+                    .cached(usage["total_cached_tokens"].as_u64().unwrap_or(0), 0)
                 });
                 out.push(RawDelta::Meta {
                     id: interaction["id"].as_str().map(str::to_string),

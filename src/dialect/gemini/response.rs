@@ -29,6 +29,8 @@ struct UsageWire {
     total_output_tokens: u64,
     #[serde(default)]
     total_tokens: u64,
+    #[serde(default)]
+    total_cached_tokens: u64,
 }
 
 impl From<Response> for GenerateResponse {
@@ -47,9 +49,9 @@ impl From<Response> for GenerateResponse {
             },
             content,
             usage: value.usage.map(|u| Usage {
-                input_tokens: u.total_input_tokens,
-                output_tokens: u.total_output_tokens,
                 total_tokens: u.total_tokens,
+                ..Usage::new(u.total_input_tokens, u.total_output_tokens)
+                    .cached(u.total_cached_tokens, 0)
             }),
             provider_metadata: Some(Value::Object(value.extra)),
         }
@@ -106,4 +108,31 @@ pub(crate) fn parse(body: &str, config: &EndpointConfig) -> Result<GenerateRespo
         message: format!("{error}; body: {body}"),
     })?;
     Ok(wire.into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The usage Gemini returned for the second of two identical requests.
+    #[test]
+    fn reads_cached_tokens() {
+        let wire: Response = serde_json::from_value(serde_json::json!({
+            "id": "i_1", "model": "gemini-test", "status": "completed", "steps": [],
+            "usage": {
+                "total_tokens": 10234, "total_input_tokens": 10233,
+                "total_cached_tokens": 8163, "total_output_tokens": 1
+            }
+        }))
+        .unwrap();
+        let usage = GenerateResponse::from(wire).usage.unwrap();
+        assert_eq!(
+            (
+                usage.input_tokens,
+                usage.cached_input_tokens,
+                usage.total_tokens
+            ),
+            (10233, 8163, 10234)
+        );
+    }
 }

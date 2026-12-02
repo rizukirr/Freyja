@@ -30,6 +30,12 @@ pub struct Request<'a> {
     thinking: Option<Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
     output_config: Option<Value>,
+    /// Asks for the prompt to be cached, up to and including the last
+    /// message, so the next turn reads what this one wrote. Verified live:
+    /// without it nothing is cached, and with it the second of two identical
+    /// requests read the whole prompt from cache.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cache_control: Option<Value>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     tools: Vec<ToolWire<'a>>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -282,6 +288,9 @@ impl<'a> Request<'a> {
             top_p: value.top_p,
             thinking,
             output_config: (!output_config.is_empty()).then_some(Value::Object(output_config)),
+            cache_control: config
+                .prompt_cache
+                .then(|| serde_json::json!({"type": "ephemeral"})),
             tools: value
                 .tools
                 .iter()
@@ -380,6 +389,20 @@ mod tests {
     /// The shipped endpoint for this dialect, so tests cover the real defaults.
     fn config() -> EndpointConfig {
         EndpointPreset::Anthropic.config()
+    }
+
+    #[test]
+    fn the_prompt_is_cached_unless_turned_off() {
+        let request = GenerateRequest::new().message(Message::text(Role::User, "hi"));
+        let on = serde_json::to_value(Request::build(&request, &config()).unwrap()).unwrap();
+        assert_eq!(
+            on["cache_control"],
+            serde_json::json!({"type": "ephemeral"})
+        );
+
+        let off_config = config().prompt_cache(false);
+        let off = serde_json::to_value(Request::build(&request, &off_config).unwrap()).unwrap();
+        assert!(off.get("cache_control").is_none());
     }
 
     #[test]
@@ -809,6 +832,8 @@ mod tests {
 
         assert_eq!(usage.input_tokens, 1110);
         assert_eq!(usage.total_tokens, 1115);
+        assert_eq!(usage.cached_input_tokens, 1000);
+        assert_eq!(usage.cache_write_tokens, 100);
     }
 
     #[test]

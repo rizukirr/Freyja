@@ -515,6 +515,7 @@ mod tests {
                     input_tokens: 11,
                     output_tokens: 90,
                     total_tokens: 346,
+                    ..Usage::default()
                 }),
                 // The terminal frame's own object, carried whole so a caller
                 // can read fields Freyja does not model.

@@ -250,11 +250,7 @@ impl<S: Storage> Conversation<S> {
             let mut history = self.recall(stored).await?;
             super::repair::repair(&mut history);
             let before = history.len();
-            let zero = Usage {
-                input_tokens: 0,
-                output_tokens: 0,
-                total_tokens: 0,
-            };
+            let zero = Usage::default();
             run = Agent::spanned(self.agent.run_inner(
                 &mut history,
                 cx,
@@ -267,9 +263,7 @@ impl<S: Storage> Conversation<S> {
                 .append(history.split_off(before))
                 .await
                 .map_err(|error| self.agent.storage_error(format!("storage append: {error}")))?;
-            usage.input_tokens += run.usage.input_tokens;
-            usage.output_tokens += run.usage.output_tokens;
-            usage.total_tokens += run.usage.total_tokens;
+            usage += run.usage;
             turns += run.turns;
         }
         run.usage = usage;
@@ -549,11 +543,7 @@ impl<S: Storage> Conversation<S> {
                 }
             });
         }
-        let mut usage = Usage {
-            input_tokens: 0,
-            output_tokens: 0,
-            total_tokens: 0,
-        };
+        let mut usage = Usage::default();
         if waiting {
             let run = Run {
                 answer: String::new(),

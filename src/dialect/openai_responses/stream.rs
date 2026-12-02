@@ -89,10 +89,17 @@ impl StreamDecoder for Decoder {
                 // the parser outright; yielding no usage is the closest the
                 // streaming path can come, and the `?` below does that.
                 let usage = response.get("usage").and_then(|usage| {
+                    let details = &usage["input_tokens_details"];
                     Some(Usage {
-                        input_tokens: usage["input_tokens"].as_u64()?,
-                        output_tokens: usage["output_tokens"].as_u64()?,
                         total_tokens: usage["total_tokens"].as_u64()?,
+                        ..Usage::new(
+                            usage["input_tokens"].as_u64()?,
+                            usage["output_tokens"].as_u64()?,
+                        )
+                        .cached(
+                            details["cached_tokens"].as_u64().unwrap_or(0),
+                            details["cache_write_tokens"].as_u64().unwrap_or(0),
+                        )
                     })
                 });
                 out.push(RawDelta::Meta {
@@ -364,6 +371,7 @@ mod tests {
                     input_tokens: 11,
                     output_tokens: 9,
                     total_tokens: 20,
+                    ..Usage::default()
                 }),
                 // The terminal frame's own object, carried whole so a caller
                 // can read fields Freyja does not model.
