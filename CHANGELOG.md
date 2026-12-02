@@ -16,6 +16,10 @@ Notable changes per release. Freyja is pre-1.0, so a minor version may break.
 - **`Embedder`, the trait `Client` implements for embeddings**, so an `Index` can run on a test double or a local model. `Embeddings::new` builds its answer, and `Hit::new` builds a result for a search of your own, such as one over a vector database.
 - **`freyja-sqlx`, conversations in Postgres, MySQL or SQLite.** A new crate in the workspace, so the core compiles no database driver. `PgStorage`, `MySqlStorage` and `SqliteStorage` take a pool and a conversation id, and store any number of conversations in two shared tables, `freyja_messages` and `freyja_state`, which `migrate` creates if they are missing. A turn is written in one transaction. Enable the `postgres`, `mysql` or `sqlite` feature, and pick the runtime with your own sqlx 0.9 dependency. MySQL and MariaDB both work, and the `mysql` feature leaves out sqlx's `mysql-rsa`, which carries an unfixed advisory. It needs Rust 1.94, because sqlx 0.9 does, and freyja itself stays at 1.88.
 
+### Removed
+
+- The `examples` folder. The guides at rizukirr.github.io/freyja-web cover every pattern it showed. `dotenvy` is no longer a dev-dependency.
+
 ## 0.6.3 - 2026-12-01
 
 One signal can now stop a whole request, `ask` takes a context, and a request's spend can be totalled and capped in dollars. Nothing written for 0.6.2 breaks.

@@ -59,12 +59,6 @@ Freyja is a library, not a platform. It does not retry for you, because retrying
 
 The guides are at [rizukirr.github.io/freyja-web](https://rizukirr.github.io/freyja-web/docs/). Start with [Getting started](https://rizukirr.github.io/freyja-web/docs/getting-started) and [Building an agent](https://rizukirr.github.io/freyja-web/docs/building-an-agent).
 
-The [examples](examples) run against a real provider once its key is set, such as `OPENAI_API_KEY`:
-
-```bash
-cargo run --example agent
-```
-
 ## Development
 
 ```bash

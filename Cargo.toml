@@ -14,7 +14,7 @@ readme = "README.md"
 keywords = ["llm", "ai", "openai", "anthropic", "gemini"]
 categories = ["api-bindings", "asynchronous"]
 # Repository furniture is not part of the crate. Everything else ships,
-# including the README, examples and tests. The docs live on the website.
+# including the README and tests. The docs live on the website.
 exclude = [".github/", ".gitignore"]
 
 [workspace]
@@ -34,10 +34,9 @@ serde_json = "1.0.151"
 # enabling it adds no crate.
 tracing = { version = "0.1.44", optional = true, default-features = false, features = ["std"] }
 
-# Only the examples need a runtime and a .env loader. Keeping these out of
-# [dependencies] means downstream crates do not inherit them.
+# Only the tests need a runtime. Keeping it out of [dependencies] means
+# downstream crates do not inherit it.
 [dev-dependencies]
-dotenvy = "0.15.7"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "time"] }
 
 [features]

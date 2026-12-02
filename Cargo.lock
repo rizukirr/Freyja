@@ -387,7 +387,6 @@ dependencies = [
 name = "freyja"
 version = "0.6.3"
 dependencies = [
- "dotenvy",
  "freyja-macros",
  "futures-util",
  "reqwest",
