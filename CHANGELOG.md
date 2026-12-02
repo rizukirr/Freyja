@@ -18,6 +18,10 @@ Notable changes per release. Freyja is pre-1.0, so a minor version may break.
 - **`VectorStore`, where an `Index` keeps its vectors.** `Index::new` keeps them in memory in an `InMemoryVectors`, and `Index::with_store` takes any store, starting from what it already holds, so a later process searches without embedding again. `freyja::testing::vector_store_conformance` checks a store.
 - **`PgVectorStore` in `freyja-sqlx`, behind a `pgvector` feature.** It keeps an index's vectors in Postgres with pgvector 0.8 or later, in one `freyja_vectors` table shared by named collections, and searches through an HNSW index by cosine distance, so its scores match the in-memory store's. `migrate` takes the embedding size and refuses a table made for another one. No pgvector crate is needed.
 
+### Removed
+
+- The `examples` folder. The guides at rizukirr.github.io/freyja-web cover every pattern it showed. `dotenvy` is no longer a dev-dependency.
+
 ## 0.6.3 - 2026-12-01
 
 One signal can now stop a whole request, `ask` takes a context, and a request's spend can be totalled and capped in dollars. Nothing written for 0.6.2 breaks.

@@ -34,7 +34,7 @@ jobs:
             ~/.cargo/git
             target
           key: lint-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
-      # --all-targets covers examples and tests, not just the library.
+      # --all-targets covers tests, not just the library.
       - run: cargo clippy --workspace --all-targets --all-features -- -D warnings
 
   build:
@@ -57,7 +57,7 @@ jobs:
             ~/.cargo/git
             target
           key: build-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
-      # Library, examples, and tests, so a break in any target fails here.
+      # Library and tests, so a break in either fails here.
       - run: cargo build --workspace --all-targets --all-features
       # Release too: different codegen, and overflow checks are off, so a
       # debug-only build can hide problems this catches.
