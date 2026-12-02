@@ -2,8 +2,72 @@
 
 use super::{Embedder, InMemoryVectors, IndexTool, VectorStore};
 use crate::{EmbedRequest, Embeddings, Error, StorageError, Usage};
+use serde_json::Value;
 use std::fmt;
 use std::sync::Arc;
+
+/// A text to index, and metadata kept with it, such as where it came from.
+///
+/// A `String` or `&str` converts into one with no metadata, so
+/// [`Index::add`] takes plain texts too.
+///
+/// ```
+/// use freyja::Document;
+/// use serde_json::json;
+///
+/// let chunk = Document::new("Refunds take five days.")
+///     .metadata(json!({"source": "handbook.md", "page": 4}));
+/// assert_eq!(chunk.metadata["source"], "handbook.md");
+/// ```
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub struct Document {
+    /// The text that is embedded and searched.
+    pub text: String,
+    /// Kept with the text and returned with every [`Hit`] for it, never
+    /// embedded. An empty object unless set.
+    pub metadata: Value,
+}
+
+impl Document {
+    /// `text`, with an empty object as metadata.
+    pub fn new(text: impl Into<String>) -> Self {
+        Self {
+            text: text.into(),
+            metadata: empty(),
+        }
+    }
+
+    /// Sets the metadata, usually a JSON object such as
+    /// `json!({"source": "handbook.md"})`.
+    pub fn metadata(mut self, metadata: Value) -> Self {
+        self.metadata = metadata;
+        self
+    }
+}
+
+impl From<String> for Document {
+    fn from(text: String) -> Self {
+        Self::new(text)
+    }
+}
+
+impl From<&str> for Document {
+    fn from(text: &str) -> Self {
+        Self::new(text)
+    }
+}
+
+impl From<&String> for Document {
+    fn from(text: &String) -> Self {
+        Self::new(text.as_str())
+    }
+}
+
+/// The metadata of a text added without any.
+pub(crate) fn empty() -> Value {
+    Value::Object(serde_json::Map::new())
+}
 
 /// One text an [`Index`] found, and how close it is to the query, from `-1.0`
 /// to `1.0`.
@@ -14,16 +78,25 @@ pub struct Hit {
     pub text: String,
     /// The cosine similarity to the query.
     pub score: f32,
+    /// The metadata the text was added with.
+    pub metadata: Value,
 }
 
 impl Hit {
-    /// A found text and its score, for a search of your own, such as one
-    /// over a vector database.
+    /// A found text and its score, with no metadata, for a search of your
+    /// own, such as one over a vector database.
     pub fn new(text: impl Into<String>, score: f32) -> Self {
         Self {
             text: text.into(),
             score,
+            metadata: empty(),
         }
+    }
+
+    /// Sets the metadata the text was added with.
+    pub fn metadata(mut self, metadata: Value) -> Self {
+        self.metadata = metadata;
+        self
     }
 }
 
@@ -100,18 +173,36 @@ impl Index {
     /// Embeds `texts` and keeps them, and returns the tokens the embedding
     /// read when the provider reports them.
     ///
+    /// Each item is a plain text or a [`Document`] carrying metadata:
+    ///
+    /// ```no_run
+    /// # async fn run(index: freyja::Index, chunks: Vec<String>) -> Result<(), freyja::Error> {
+    /// use freyja::Document;
+    /// use serde_json::json;
+    ///
+    /// index.add(["Refunds take five days."]).await?;
+    /// index
+    ///     .add(chunks.into_iter().map(|text| {
+    ///         Document::new(text).metadata(json!({"source": "handbook.md"}))
+    ///     }))
+    ///     .await?;
+    /// # Ok(())
+    /// # }
+    /// ```
+    ///
     /// Texts are sent 100 to a request, and each request's vectors are stored
     /// before the next is sent. On an error, the texts of the requests that
     /// succeeded are kept.
     pub async fn add<I>(&self, texts: I) -> Result<Option<Usage>, Error>
     where
         I: IntoIterator,
-        I::Item: Into<String>,
+        I::Item: Into<Document>,
     {
-        let texts: Vec<String> = texts.into_iter().map(Into::into).collect();
+        let documents: Vec<Document> = texts.into_iter().map(Into::into).collect();
         let mut usage: Option<Usage> = None;
-        for chunk in texts.chunks(BATCH) {
-            let embeddings = self.embed(chunk.to_vec()).await?;
+        for chunk in documents.chunks(BATCH) {
+            let texts = chunk.iter().map(|document| document.text.clone()).collect();
+            let embeddings = self.embed(texts).await?;
             if let Some(more) = embeddings.usage {
                 let total = usage.get_or_insert(Usage::new(0, 0));
                 total.input_tokens += more.input_tokens;
@@ -125,10 +216,15 @@ impl Index {
         Ok(usage)
     }
 
-    /// Keeps `text` with a vector made earlier, without embedding anything.
-    pub async fn insert(&self, text: impl Into<String>, vector: Vec<f32>) -> Result<(), Error> {
+    /// Keeps `document`, a text or a [`Document`], with a vector made
+    /// earlier, without embedding anything.
+    pub async fn insert(
+        &self,
+        document: impl Into<Document>,
+        vector: Vec<f32>,
+    ) -> Result<(), Error> {
         self.store
-            .insert(vec![(text.into(), vector)])
+            .insert(vec![(document.into(), vector)])
             .await
             .map_err(store_error)
     }
@@ -161,7 +257,8 @@ impl Index {
     /// closest texts.
     ///
     /// The model sends a `query` and reads the texts back, numbered and
-    /// closest first. The tokens spent embedding the query count in the run's
+    /// closest first, each followed by its metadata as indented `key: value`
+    /// lines in alphabetical order, so it can cite a source. The tokens spent embedding the query count in the run's
     /// usage and are charged to a [`crate::Budget`] or a [`crate::Cost`] in the context.
     pub fn into_tool(
         self,

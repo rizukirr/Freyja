@@ -173,10 +173,51 @@ pub async fn vector_store_conformance<S: VectorStore>(mut make: impl FnMut() -> 
         all[3].score
     );
 
+    for hit in &all {
+        assert_eq!(
+            hit.metadata,
+            serde_json::json!({}),
+            "a text inserted without metadata must come back with an empty object"
+        );
+    }
+
     let other = make();
     assert_eq!(
         other.len().await.expect("len of a second store"),
         0,
         "each store from make must start empty"
+    );
+
+    // Metadata comes back exactly as inserted, and with its own text, even
+    // when two texts are the same.
+    let tagged = make();
+    let first = serde_json::json!({
+        "source": "handbook.md",
+        "page": 4,
+        "tags": ["refunds", "billing"],
+        "author": {"name": "Zoë", "team": null},
+    });
+    let second = serde_json::json!({"source": "faq.md"});
+    tagged
+        .insert(vec![
+            (
+                crate::Document::new("same text").metadata(first.clone()),
+                vec![1.0, 0.0, 0.0],
+            ),
+            (
+                crate::Document::new("same text").metadata(second.clone()),
+                vec![0.0, 1.0, 0.0],
+            ),
+        ])
+        .await
+        .expect("insert with metadata");
+    let hits = tagged.search(&[1.0, 0.0, 0.0], 2).await.expect("search");
+    assert_eq!(
+        hits[0].metadata, first,
+        "metadata must come back unchanged: nested objects, arrays, numbers, null and unicode"
+    );
+    assert_eq!(
+        hits[1].metadata, second,
+        "each text must keep its own metadata, even when two texts are the same"
     );
 }

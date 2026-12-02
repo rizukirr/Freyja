@@ -204,3 +204,38 @@ async fn the_hash_embedder_finds_the_text_sharing_the_most_words() {
     assert_eq!(embeddings.vectors[0].len(), 8);
     assert_eq!(embeddings.vectors[0], embeddings.vectors[1]);
 }
+
+#[tokio::test]
+async fn metadata_comes_back_with_its_hit_and_reaches_the_model() {
+    use freyja::Document;
+    use freyja::testing::HashEmbedder;
+    use serde_json::json;
+
+    let index = Index::new(HashEmbedder, "hash");
+    index
+        .add(vec![
+            Document::new("Refunds are paid within five days")
+                .metadata(json!({"source": "handbook.md", "page": 4})),
+            Document::new("We ship to every country in Europe"),
+        ])
+        .await
+        .unwrap();
+    index.add(["Plain strings still work"]).await.unwrap();
+
+    let hits = index.search("when are refunds paid", 2).await.unwrap();
+    assert_eq!(
+        hits[0].metadata,
+        json!({"source": "handbook.md", "page": 4})
+    );
+    assert_eq!(hits[1].metadata, json!({}));
+
+    let tool = index.into_tool("search_docs", "searches the docs", 1);
+    let output = freyja::Tool::call(&tool, r#"{"query":"refunds paid"}"#, &Context::new())
+        .await
+        .unwrap();
+    assert_eq!(
+        output,
+        // Keys come in alphabetical order, the same from every store.
+        "1. Refunds are paid within five days\n   page: 4\n   source: handbook.md"
+    );
+}

@@ -1,6 +1,6 @@
 //! Where an `Index` keeps its vectors, and the store that keeps them in memory.
 
-use super::Hit;
+use super::{Document, Hit};
 use crate::{StorageFuture, cosine_similarity};
 use std::sync::{Arc, RwLock};
 
@@ -16,11 +16,13 @@ use std::sync::{Arc, RwLock};
 /// `&self`, because one index is shared by clones and by its tool, so a store
 /// does its own locking.
 pub trait VectorStore: Send + Sync {
-    /// Keeps each text with its vector. A text added twice is kept twice.
-    fn insert(&self, entries: Vec<(String, Vec<f32>)>) -> StorageFuture<'_, ()>;
+    /// Keeps each document, its text and metadata, with its vector. A text
+    /// added twice is kept twice.
+    fn insert(&self, entries: Vec<(Document, Vec<f32>)>) -> StorageFuture<'_, ()>;
 
     /// The `k` texts nearest `vector`, nearest first, each scored by cosine
-    /// similarity, from `-1.0` to `1.0`.
+    /// similarity, from `-1.0` to `1.0`, and carrying the metadata it was
+    /// inserted with, unchanged.
     fn search<'a>(&'a self, vector: &'a [f32], k: usize) -> StorageFuture<'a, Vec<Hit>>;
 
     /// How many texts it holds.
@@ -33,7 +35,7 @@ pub trait VectorStore: Send + Sync {
 }
 
 impl<T: VectorStore + ?Sized> VectorStore for Arc<T> {
-    fn insert(&self, entries: Vec<(String, Vec<f32>)>) -> StorageFuture<'_, ()> {
+    fn insert(&self, entries: Vec<(Document, Vec<f32>)>) -> StorageFuture<'_, ()> {
         (**self).insert(entries)
     }
 
@@ -59,8 +61,8 @@ pub struct InMemoryVectors {
     entries: Arc<RwLock<Entries>>,
 }
 
-/// Each kept text with its vector.
-type Entries = Vec<(String, Vec<f32>)>;
+/// Each kept document with its vector.
+type Entries = Vec<(Document, Vec<f32>)>;
 
 impl InMemoryVectors {
     /// An empty store.
@@ -75,7 +77,10 @@ impl InMemoryVectors {
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         let mut hits: Vec<Hit> = entries
             .iter()
-            .map(|(text, stored)| Hit::new(text.clone(), cosine_similarity(vector, stored)))
+            .map(|(document, stored)| {
+                Hit::new(document.text.clone(), cosine_similarity(vector, stored))
+                    .metadata(document.metadata.clone())
+            })
             .collect();
         hits.sort_by(|a, b| b.score.total_cmp(&a.score));
         hits.truncate(k);
@@ -84,7 +89,7 @@ impl InMemoryVectors {
 }
 
 impl VectorStore for InMemoryVectors {
-    fn insert(&self, entries: Vec<(String, Vec<f32>)>) -> StorageFuture<'_, ()> {
+    fn insert(&self, entries: Vec<(Document, Vec<f32>)>) -> StorageFuture<'_, ()> {
         self.entries
             .write()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
