@@ -149,6 +149,7 @@ fn render(messages: &[Message]) -> String {
             lines.push(match part {
                 InputContent::Text(text) => format!("{speaker}: {text}"),
                 InputContent::ImageUrl(_) => format!("{speaker}: [image]"),
+                InputContent::FileUrl(_) => format!("{speaker}: [file]"),
                 InputContent::ToolCall {
                     name, arguments, ..
                 } => format!("{speaker} called {name} with {arguments}"),

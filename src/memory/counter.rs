@@ -77,7 +77,7 @@ impl TokenCounter for HeuristicCounter {
             .iter()
             .map(|part| match part {
                 InputContent::Text(text) => text.len(),
-                InputContent::ImageUrl(url) => url.len(),
+                InputContent::ImageUrl(url) | InputContent::FileUrl(url) => url.len(),
                 InputContent::ToolCall {
                     id,
                     name,

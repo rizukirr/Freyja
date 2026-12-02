@@ -384,7 +384,9 @@ fn size_hint(request: &GenerateRequest) -> usize {
         .flat_map(|message| message.content.iter())
         .map(|part| {
             PART + match part {
-                InputContent::Text(text) | InputContent::ImageUrl(text) => text.len(),
+                InputContent::Text(text)
+                | InputContent::ImageUrl(text)
+                | InputContent::FileUrl(text) => text.len(),
                 InputContent::ToolCall {
                     id,
                     name,

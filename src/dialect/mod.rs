@@ -2,6 +2,7 @@
 
 pub(crate) mod anthropic;
 pub(crate) mod embed;
+mod file;
 pub(crate) mod gemini;
 pub(crate) mod openai_chat;
 pub(crate) mod openai_responses;

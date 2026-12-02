@@ -1,6 +1,6 @@
 //! Outbound wire structures for the Anthropic Messages API.
 
-use crate::dialect::refusal;
+use crate::dialect::{file, refusal};
 use crate::endpoint::EndpointConfig;
 use crate::error::Error;
 use crate::model::{
@@ -76,6 +76,8 @@ enum TypedBlockWire<'a> {
     Text { text: &'a str },
     #[serde(rename = "image")]
     Image { source: ImageSourceWire<'a> },
+    #[serde(rename = "document")]
+    Document { source: DocumentSourceWire<'a> },
     #[serde(rename = "tool_use")]
     ToolUse {
         id: &'a str,
@@ -97,6 +99,17 @@ enum TypedBlockWire<'a> {
 enum ImageSourceWire<'a> {
     Url { url: &'a str },
     Base64 { media_type: &'a str, data: &'a str },
+}
+
+/// Where a document comes from. Verified live: a PDF as base64 or a URL, and
+/// plain text as text, were all read. A `base64` source takes PDF only and
+/// says so by name, so other types are sent and the endpoint answers.
+#[derive(Serialize)]
+#[serde(tag = "type", rename_all = "lowercase")]
+enum DocumentSourceWire<'a> {
+    Url { url: &'a str },
+    Base64 { media_type: &'a str, data: &'a str },
+    Text { media_type: &'a str, data: String },
 }
 
 #[derive(Serialize)]
@@ -166,6 +179,13 @@ impl<'a> Request<'a> {
                         }
                         content.push(BlockWire::Typed(TypedBlockWire::Image {
                             source: image_source(url, config)?,
+                        }));
+                    }
+                    // Any role. Verified live: a document on an assistant
+                    // turn was accepted, where an image is refused.
+                    InputContent::FileUrl(url) => {
+                        content.push(BlockWire::Typed(TypedBlockWire::Document {
+                            source: document_source(url, config)?,
                         }));
                     }
                     InputContent::ToolCall {
@@ -318,6 +338,35 @@ fn image_source<'a>(url: &'a str, config: &EndpointConfig) -> Result<ImageSource
     Ok(ImageSourceWire::Base64 { media_type, data })
 }
 
+/// A file part as a document source. Plain text goes as text, the only
+/// shape that takes it.
+fn document_source<'a>(
+    url: &'a str,
+    config: &EndpointConfig,
+) -> Result<DocumentSourceWire<'a>, Error> {
+    Ok(match file::source(url, config)? {
+        file::Source::Link(url) => DocumentSourceWire::Url { url },
+        file::Source::Data { media_type, data }
+            if media_type.eq_ignore_ascii_case("text/plain") =>
+        {
+            use base64::Engine;
+            let text = base64::engine::general_purpose::STANDARD
+                .decode(data)
+                .ok()
+                .and_then(|bytes| String::from_utf8(bytes).ok())
+                .ok_or_else(|| Error::InvalidRequest {
+                    endpoint: config.name.clone(),
+                    message: "a text/plain file must be base64 of UTF-8 text".into(),
+                })?;
+            DocumentSourceWire::Text {
+                media_type,
+                data: text,
+            }
+        }
+        file::Source::Data { media_type, data } => DocumentSourceWire::Base64 { media_type, data },
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -328,6 +377,49 @@ mod tests {
     /// The shipped endpoint for this dialect, so tests cover the real defaults.
     fn config() -> EndpointConfig {
         EndpointPreset::Anthropic.config()
+    }
+
+    fn files(role: Role) -> GenerateRequest {
+        GenerateRequest::new().message(Message::new(
+            role,
+            vec![
+                InputContent::file(b"%PDF", "application/pdf"),
+                InputContent::FileUrl("https://e.test/a.pdf".into()),
+            ],
+        ))
+    }
+
+    #[test]
+    fn a_file_goes_as_a_document_block() {
+        let json =
+            serde_json::to_value(Request::build(&files(Role::User), &config()).unwrap()).unwrap();
+        let content = &json["messages"][0]["content"];
+        assert_eq!(
+            content[0],
+            serde_json::json!({"type": "document", "source": {"type": "base64", "media_type": "application/pdf", "data": "JVBERg=="}})
+        );
+        assert_eq!(
+            content[1],
+            serde_json::json!({"type": "document", "source": {"type": "url", "url": "https://e.test/a.pdf"}})
+        );
+    }
+
+    #[test]
+    fn plain_text_goes_as_a_text_source() {
+        let request = GenerateRequest::new().message(Message::new(
+            Role::User,
+            vec![InputContent::file("hi", "text/plain")],
+        ));
+        let json = serde_json::to_value(Request::build(&request, &config()).unwrap()).unwrap();
+        assert_eq!(
+            json["messages"][0]["content"][0]["source"],
+            serde_json::json!({"type": "text", "media_type": "text/plain", "data": "hi"})
+        );
+    }
+
+    #[test]
+    fn a_document_is_sent_on_an_assistant_turn() {
+        assert!(Request::build(&files(Role::Assistant), &config()).is_ok());
     }
 
     #[test]

@@ -53,6 +53,10 @@ pub(crate) const SCHEMALESS_JSON: &str = "schema-less JSON response format";
 pub(crate) const NON_TEXT_SYSTEM: &str = "non-text content in system/developer messages";
 /// An image attached to a turn that is not the user's.
 pub(crate) const IMAGES_OUTSIDE_USER: &str = "images outside user messages";
+/// A file attached to a turn that is not the user's.
+pub(crate) const FILES_OUTSIDE_USER: &str = "files outside user messages";
+/// A file given as a link rather than as bytes.
+pub(crate) const FILE_LINKS: &str = "files given as links";
 
 /// How well a refusal is known to be true.
 ///
@@ -116,6 +120,22 @@ pub(crate) const REFUSALS: &[Refusal] = &[
         evidence: Evidence::Probed,
         note: "An assistant turn takes `output_text` and `refusal` and nothing \
                else; `input_image` and `output_image` are both rejected by name.",
+    },
+    Refusal {
+        dialect: Dialect::OpenAiResponses,
+        capability: FILES_OUTSIDE_USER,
+        evidence: Evidence::Probed,
+        note: "An `input_file` on an assistant turn: `Invalid value: 'input_file'. \
+               Supported values are: 'output_text' and 'refusal'.` The same file \
+               on a user turn was read.",
+    },
+    Refusal {
+        dialect: Dialect::OpenAiChat,
+        capability: FILE_LINKS,
+        evidence: Evidence::Probed,
+        note: "A `file` part with `file_url`: `Missing required parameter: \
+               'messages[0].content[0].file.file_id'.` The part takes \
+               `file_data` or a `file_id` from the Files API, and no URL.",
     },
     Refusal {
         dialect: Dialect::OpenAiChat,
@@ -185,11 +205,11 @@ mod tests {
                 .count()
         };
 
-        assert_eq!(count(Evidence::Probed), 5, "endpoint asked, said no");
+        assert_eq!(count(Evidence::Probed), 7, "endpoint asked, said no");
         assert_eq!(count(Evidence::Structural), 3, "no field could exist");
         assert_eq!(count(Evidence::Unverified), 0, "nobody has checked");
         assert_eq!(count(Evidence::Refuted), 0, "known wrong, still shipping");
-        assert_eq!(REFUSALS.len(), 8);
+        assert_eq!(REFUSALS.len(), 10);
     }
 
     /// A dialect refusing the same capability twice means two code paths
