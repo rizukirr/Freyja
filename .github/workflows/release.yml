@@ -20,6 +20,7 @@ env:
 #   cargo publish -p freyja-macros
 #   cargo publish -p freyja
 #   cargo publish -p freyja-sqlx
+#   cargo publish -p freyja-mcp
 
 jobs:
   verify:
@@ -37,6 +38,7 @@ jobs:
       - run: cargo build --release --all-targets
       - run: cargo test --all-features
       - run: cargo test -p freyja-sqlx --all-features
+      - run: cargo test -p freyja-mcp --all-features
 
   package:
     name: Package
@@ -62,8 +64,10 @@ jobs:
           pin="v$(grep '^freyja-macros = ' Cargo.toml | sed 's/.*version = "\([^"]*\)".*/\1/')"
           sqlx="v$(grep '^version' sqlx/Cargo.toml | head -1 | cut -d'"' -f2)"
           sqlx_pin="v$(grep '^freyja = ' sqlx/Cargo.toml | sed 's/.*version = "\([^"]*\)".*/\1/')"
+          mcp="v$(grep '^version' mcp/Cargo.toml | head -1 | cut -d'"' -f2)"
+          mcp_pin="v$(grep '^freyja = ' mcp/Cargo.toml | sed 's/.*version = "\([^"]*\)".*/\1/')"
           mismatched=0
-          for pair in "Cargo.toml=$root" "macros/Cargo.toml=$macros" "the freyja-macros pin=$pin" "sqlx/Cargo.toml=$sqlx" "the freyja pin in sqlx/Cargo.toml=$sqlx_pin"; do
+          for pair in "Cargo.toml=$root" "macros/Cargo.toml=$macros" "the freyja-macros pin=$pin" "sqlx/Cargo.toml=$sqlx" "the freyja pin in sqlx/Cargo.toml=$sqlx_pin" "mcp/Cargo.toml=$mcp" "the freyja pin in mcp/Cargo.toml=$mcp_pin"; do
             name="${pair%%=*}"
             value="${pair##*=}"
             if [ "$tag" != "$value" ]; then
@@ -78,7 +82,7 @@ jobs:
       #
       # Packaged together, so each crate resolves the others from the
       # workspace and none has to be on crates.io first.
-      - run: cargo package -p freyja-macros -p freyja -p freyja-sqlx
+      - run: cargo package -p freyja-macros -p freyja -p freyja-sqlx -p freyja-mcp
       - name: Attach the crate archives to the release
         run: gh release upload "${{ inputs.tag || github.ref_name }}" target/package/*.crate --clobber
         env:
