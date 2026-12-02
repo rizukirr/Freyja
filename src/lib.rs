@@ -1,8 +1,5 @@
-//! A provider-neutral LLM client: one request model, four wire dialects, any
-//! compatible endpoint.
-//!
-//! Built toward agent orchestration, see the roadmap in the repository README.
-//! Today it is the client layer and the tool-calling round trip that layer needs.
+//! Build AI agents in Rust, on any model provider: one request model, four
+//! wire dialects, any compatible endpoint.
 //!
 //! Freyja's core is a provider-neutral request/response model. You describe what
 //! you want once, and an [`Agent`] runs it against any backend:
