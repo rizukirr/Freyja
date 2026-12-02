@@ -33,6 +33,7 @@ use crate::dialect::Dialect;
 /// Converts into a [`EndpointConfig`], so anywhere a config is accepted a
 /// `EndpointPreset` is too.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum EndpointPreset {
     /// OpenAI, via the Responses API.
     OpenAi,

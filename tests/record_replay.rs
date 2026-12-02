@@ -176,7 +176,7 @@ fn a_file_without_the_header_is_rejected() {
 
 #[test]
 fn a_newer_version_is_rejected() {
-    let error = rejected("newer", "{\"freyja_recording\":2}\n");
+    let error = rejected("newer", "{\"freyja_recording\":3}\n");
     assert_eq!(error.kind(), ErrorKind::InvalidData);
     assert!(error.to_string().contains("line 1"));
 }
@@ -186,4 +186,50 @@ fn a_bad_response_line_is_rejected_by_number() {
     let error = rejected("badline", "{\"freyja_recording\":1}\nnot json\n");
     assert_eq!(error.kind(), ErrorKind::InvalidData);
     assert!(error.to_string().contains("line 2"));
+}
+
+#[tokio::test]
+async fn a_version_1_recording_still_replays() {
+    let file = path("v1");
+    let line = serde_json::to_string(&response(
+        ResponseStatus::Completed,
+        vec![OutputContent::Text("hi".into())],
+    ))
+    .unwrap();
+    std::fs::write(&file, format!("{{\"freyja_recording\":1}}\n{line}\n")).unwrap();
+    let model = ScriptedModel::replay(&file).unwrap();
+    std::fs::remove_file(&file).ok();
+    let run = Agent::new(model).tool(add).ask("hi").await.unwrap();
+    assert_eq!(run.answer, "hi");
+}
+
+#[tokio::test]
+async fn a_replay_refuses_a_call_the_recording_did_not_make() {
+    let file = path("changed");
+    let model = Arc::new(Recorder::new(script()));
+    Agent::new(model.clone()).tool(add).ask("hi").await.unwrap();
+    model.save(&file).unwrap();
+
+    // The same agent replays.
+    let replay = ScriptedModel::replay(&file).unwrap();
+    assert!(Agent::new(replay).tool(add).ask("hi").await.is_ok());
+
+    // An agent that lost its tool, or asks for another model, does not.
+    let replay = ScriptedModel::replay(&file).unwrap();
+    let error = Agent::new(replay).ask("hi").await.unwrap_err().to_string();
+    assert!(
+        error.contains("call 1 differs from the recording"),
+        "{error}"
+    );
+    assert!(error.contains("[\"add\"]"), "{error}");
+    let replay = ScriptedModel::replay(&file).unwrap();
+    let error = Agent::new(replay)
+        .tool(add)
+        .model("other")
+        .ask("hi")
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("\"other\""), "{error}");
+    std::fs::remove_file(&file).ok();
 }

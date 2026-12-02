@@ -26,6 +26,7 @@ use serde::Serialize;
 
 /// A wire format.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Dialect {
     /// OpenAI's Responses API.
     OpenAiResponses,

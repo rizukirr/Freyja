@@ -127,6 +127,7 @@ pub trait Tool: Send + Sync {
 
 /// An error encountered while running a [`Tool`].
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum ToolError {
     /// Tool arguments could not be deserialized from JSON.
     Arguments(serde_json::Error),
@@ -202,6 +203,7 @@ impl fmt::Debug for Context {
 
 /// A function the model is allowed to call.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[non_exhaustive]
 pub struct ToolDefinition {
     /// Tool name.
     pub name: String,

@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 /// A single conversation turn.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[non_exhaustive]
 pub struct Message {
     /// Who produced this turn.
     pub role: Role,
