@@ -79,6 +79,11 @@ enum InputWire<'a> {
     Image { image_url: &'a str },
     /// Bytes as a whole data URI with a name, or a link. Verified live: both
     /// were read on a user turn.
+    /// Every request carrying it is answered `Audio input is not
+    /// available` today, on audio models too. The field is in the schema, so
+    /// it is sent and the endpoint answers.
+    #[serde(rename = "input_audio")]
+    Audio { input_audio: file::AudioWire<'a> },
     #[serde(rename = "input_file")]
     File {
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -150,6 +155,21 @@ impl<'a> Request<'a> {
                             return Err(refusal::unsupported(config, refusal::IMAGES_OUTSIDE_USER));
                         }
                         pending.push(InputWire::Image { image_url });
+                    }
+                    InputContent::AudioUrl(url) => {
+                        if message.role != Role::User {
+                            return Err(refusal::unsupported(config, refusal::AUDIO_OUTSIDE_USER));
+                        }
+                        let file::Source::Data { media_type, data } = file::source(url, config)?
+                        else {
+                            return Err(refusal::unsupported(config, refusal::AUDIO_LINKS));
+                        };
+                        pending.push(InputWire::Audio {
+                            input_audio: file::AudioWire {
+                                data,
+                                format: file::audio_format(media_type),
+                            },
+                        });
                     }
                     InputContent::FileUrl(url) => {
                         if message.role != Role::User {
@@ -281,6 +301,41 @@ mod tests {
 
     fn config() -> EndpointConfig {
         EndpointPreset::OpenAi.config()
+    }
+
+    fn audio(role: Role, part: InputContent) -> GenerateRequest {
+        GenerateRequest::new().message(Message::new(role, vec![part]))
+    }
+
+    #[test]
+    fn audio_goes_as_input_audio_with_a_format() {
+        let request = audio(Role::User, InputContent::audio(b"RIFF", "audio/wav"));
+        let json = serde_json::to_value(Request::build(&request, &config()).unwrap()).unwrap();
+        assert_eq!(
+            json["input"][0]["content"][0],
+            serde_json::json!({"type": "input_audio", "input_audio": {"data": "UklGRg==", "format": "wav"}})
+        );
+    }
+
+    #[test]
+    fn audio_off_a_user_turn_or_as_a_link_is_refused() {
+        for (role, part, wanted) in [
+            (
+                Role::Assistant,
+                InputContent::audio(b"RIFF", "audio/wav"),
+                refusal::AUDIO_OUTSIDE_USER,
+            ),
+            (
+                Role::User,
+                InputContent::AudioUrl("https://e.test/a.wav".into()),
+                refusal::AUDIO_LINKS,
+            ),
+        ] {
+            let error = Request::build(&audio(role, part), &config()).err().unwrap();
+            assert!(
+                matches!(error, Error::UnsupportedCapability { capability, .. } if capability == wanted)
+            );
+        }
     }
 
     fn files(role: Role) -> GenerateRequest {

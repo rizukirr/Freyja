@@ -57,6 +57,12 @@ pub(crate) const IMAGES_OUTSIDE_USER: &str = "images outside user messages";
 pub(crate) const FILES_OUTSIDE_USER: &str = "files outside user messages";
 /// A file given as a link rather than as bytes.
 pub(crate) const FILE_LINKS: &str = "files given as links";
+/// Audio of any kind.
+pub(crate) const AUDIO_INPUT: &str = "audio input";
+/// Audio attached to a turn that is not the user's.
+pub(crate) const AUDIO_OUTSIDE_USER: &str = "audio outside user messages";
+/// Audio given as a link rather than as bytes.
+pub(crate) const AUDIO_LINKS: &str = "audio given as links";
 
 /// How well a refusal is known to be true.
 ///
@@ -130,6 +136,38 @@ pub(crate) const REFUSALS: &[Refusal] = &[
                on a user turn was read.",
     },
     Refusal {
+        dialect: Dialect::OpenAiResponses,
+        capability: AUDIO_OUTSIDE_USER,
+        evidence: Evidence::Probed,
+        note: "An assistant turn takes `output_text` and `refusal` and nothing \
+               else: `input_image` and `input_file` were both rejected by name. \
+               Audio there is answered `Audio input is not available`, which \
+               every audio request on this API gets, so it settles nothing.",
+    },
+    Refusal {
+        dialect: Dialect::OpenAiResponses,
+        capability: AUDIO_LINKS,
+        evidence: Evidence::Structural,
+        note: "`input_audio` holds `data` and `format` and nothing else, the \
+               same object Chat Completions answers a URL in with `Missing \
+               required parameter: ...input_audio.data`.",
+    },
+    Refusal {
+        dialect: Dialect::OpenAiChat,
+        capability: AUDIO_OUTSIDE_USER,
+        evidence: Evidence::Probed,
+        note: "`Audio URLs are only allowed for messages with role 'user', but \
+               this message with role 'assistant' contains an audio URL.`",
+    },
+    Refusal {
+        dialect: Dialect::OpenAiChat,
+        capability: AUDIO_LINKS,
+        evidence: Evidence::Probed,
+        note: "An `input_audio` with a `url`: `Missing required parameter: \
+               'messages[0].content[0].input_audio.data'.` The part takes \
+               base64 data and a format, and no URL.",
+    },
+    Refusal {
         dialect: Dialect::OpenAiChat,
         capability: FILE_LINKS,
         evidence: Evidence::Probed,
@@ -176,6 +214,14 @@ pub(crate) const REFUSALS: &[Refusal] = &[
     },
     Refusal {
         dialect: Dialect::Anthropic,
+        capability: AUDIO_INPUT,
+        evidence: Evidence::Probed,
+        note: "`Input tag 'audio' found using 'type' does not match any of the \
+               expected tags`, and the list it gives has `document` and \
+               `image` and no audio block of any name.",
+    },
+    Refusal {
+        dialect: Dialect::Anthropic,
         capability: SCHEMALESS_JSON,
         evidence: Evidence::Probed,
         note: "`output_config.format.type: Input should be 'json_schema'`, for both \
@@ -205,11 +251,11 @@ mod tests {
                 .count()
         };
 
-        assert_eq!(count(Evidence::Probed), 7, "endpoint asked, said no");
-        assert_eq!(count(Evidence::Structural), 3, "no field could exist");
+        assert_eq!(count(Evidence::Probed), 11, "endpoint asked, said no");
+        assert_eq!(count(Evidence::Structural), 4, "no field could exist");
         assert_eq!(count(Evidence::Unverified), 0, "nobody has checked");
         assert_eq!(count(Evidence::Refuted), 0, "known wrong, still shipping");
-        assert_eq!(REFUSALS.len(), 10);
+        assert_eq!(REFUSALS.len(), 15);
     }
 
     /// A dialect refusing the same capability twice means two code paths

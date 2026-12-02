@@ -79,6 +79,10 @@ enum PartWire<'a> {
     Image { image_url: ImageUrlWire<'a> },
     #[serde(rename = "file")]
     File { file: FileWire<'a> },
+    /// Verified live: `gpt-audio-mini` and `gpt-audio-1.5` both transcribed
+    /// it. Models without audio reject the part type by name.
+    #[serde(rename = "input_audio")]
+    Audio { input_audio: file::AudioWire<'a> },
 }
 
 /// A file's bytes as a whole data URI, with a name. Verified live against
@@ -156,10 +160,14 @@ impl<'a> Request<'a> {
             // an image is in it, and that is knowable up front. Building both
             // and discarding one cloned every text part twice, on every
             // message, on every turn of an agent loop.
-            let has_image = message
-                .content
-                .iter()
-                .any(|part| matches!(part, InputContent::ImageUrl(_) | InputContent::FileUrl(_)));
+            let has_image = message.content.iter().any(|part| {
+                matches!(
+                    part,
+                    InputContent::ImageUrl(_)
+                        | InputContent::FileUrl(_)
+                        | InputContent::AudioUrl(_)
+                )
+            });
 
             let mut text: Vec<&str> = Vec::new();
             let mut parts = Vec::new();
@@ -187,6 +195,21 @@ impl<'a> Request<'a> {
                     // Sent on any role, as an image is. OpenAI answers a file
                     // on an assistant turn with an error naming the part, and
                     // another endpoint speaking this format may take it.
+                    InputContent::AudioUrl(url) => {
+                        if message.role != Role::User {
+                            return Err(refusal::unsupported(config, refusal::AUDIO_OUTSIDE_USER));
+                        }
+                        let file::Source::Data { media_type, data } = file::source(url, config)?
+                        else {
+                            return Err(refusal::unsupported(config, refusal::AUDIO_LINKS));
+                        };
+                        parts.push(PartWire::Audio {
+                            input_audio: file::AudioWire {
+                                data,
+                                format: file::audio_format(media_type),
+                            },
+                        });
+                    }
                     InputContent::FileUrl(url) => match file::source(url, config)? {
                         file::Source::Data { media_type, .. } => parts.push(PartWire::File {
                             file: FileWire {
@@ -339,6 +362,41 @@ mod tests {
     fn config() -> EndpointConfig {
         EndpointConfig::new(Dialect::OpenAiChat, "test-endpoint", "https://api.test/v1")
             .default_model("test-model")
+    }
+
+    fn audio(role: Role, part: InputContent) -> GenerateRequest {
+        GenerateRequest::new().message(Message::new(role, vec![part]))
+    }
+
+    #[test]
+    fn audio_goes_as_input_audio_with_a_format() {
+        let request = audio(Role::User, InputContent::audio(b"RIFF", "audio/wav"));
+        let json = serde_json::to_value(Request::build(&request, &config()).unwrap()).unwrap();
+        assert_eq!(
+            json["messages"][0]["content"][0],
+            serde_json::json!({"type": "input_audio", "input_audio": {"data": "UklGRg==", "format": "wav"}})
+        );
+    }
+
+    #[test]
+    fn audio_off_a_user_turn_or_as_a_link_is_refused() {
+        for (role, part, wanted) in [
+            (
+                Role::Assistant,
+                InputContent::audio(b"RIFF", "audio/wav"),
+                refusal::AUDIO_OUTSIDE_USER,
+            ),
+            (
+                Role::User,
+                InputContent::AudioUrl("https://e.test/a.wav".into()),
+                refusal::AUDIO_LINKS,
+            ),
+        ] {
+            let error = Request::build(&audio(role, part), &config()).err().unwrap();
+            assert!(
+                matches!(error, Error::UnsupportedCapability { capability, .. } if capability == wanted)
+            );
+        }
     }
 
     #[test]

@@ -1,7 +1,16 @@
-//! A file part, read once for every dialect: a `data:` URI or a link.
+//! A file or audio part, read once for every dialect: a `data:` URI or a link.
 
 use crate::endpoint::EndpointConfig;
 use crate::error::Error;
+use serde::Serialize;
+
+/// Base64 audio and its format, `wav` or `mp3`: the `input_audio` object of
+/// both OpenAI formats.
+#[derive(Serialize)]
+pub(crate) struct AudioWire<'a> {
+    pub data: &'a str,
+    pub format: &'a str,
+}
 
 /// Where a file comes from.
 pub(crate) enum Source<'a> {
@@ -47,6 +56,19 @@ pub(crate) fn link_media_type(url: &str) -> Option<&'static str> {
         .map(|(media_type, _)| *media_type)
 }
 
+/// The format name the OpenAI audio part wants, `wav` or `mp3`, from a media
+/// type. Any other type is sent as the part after the slash, and the
+/// endpoint answers.
+pub(crate) fn audio_format(media_type: &str) -> &str {
+    match media_type.to_ascii_lowercase().as_str() {
+        "audio/wav" | "audio/x-wav" | "audio/wave" => "wav",
+        "audio/mpeg" | "audio/mp3" => "mp3",
+        _ => media_type
+            .split_once('/')
+            .map_or(media_type, |(_, sub)| sub),
+    }
+}
+
 fn extension(media_type: &str) -> Option<&'static str> {
     TYPES
         .iter()
@@ -66,6 +88,10 @@ const TYPES: &[(&str, &str)] = &[
     ("image/jpeg", "jpg"),
     ("image/gif", "gif"),
     ("image/webp", "webp"),
+    ("audio/wav", "wav"),
+    ("audio/mpeg", "mp3"),
+    ("audio/ogg", "ogg"),
+    ("audio/flac", "flac"),
 ];
 
 #[cfg(test)]
@@ -98,5 +124,8 @@ mod tests {
             Some("application/pdf")
         );
         assert_eq!(link_media_type("https://e.test/report"), None);
+        assert_eq!(audio_format("audio/mpeg"), "mp3");
+        assert_eq!(audio_format("audio/x-wav"), "wav");
+        assert_eq!(audio_format("audio/flac"), "flac");
     }
 }

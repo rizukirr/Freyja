@@ -386,7 +386,8 @@ fn size_hint(request: &GenerateRequest) -> usize {
             PART + match part {
                 InputContent::Text(text)
                 | InputContent::ImageUrl(text)
-                | InputContent::FileUrl(text) => text.len(),
+                | InputContent::FileUrl(text)
+                | InputContent::AudioUrl(text) => text.len(),
                 InputContent::ToolCall {
                     id,
                     name,

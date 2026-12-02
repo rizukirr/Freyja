@@ -92,6 +92,10 @@ pub enum InputContent {
     /// or an `https` link the provider downloads. [`InputContent::file`]
     /// makes one from bytes.
     FileUrl(String),
+    /// A recording the model listens to: a `data:` URI holding its bytes, or
+    /// a link on the providers that take one. [`InputContent::audio`] makes
+    /// one from bytes.
+    AudioUrl(String),
     /// A previously made tool call on an assistant turn.
     ToolCall {
         /// Correlation id.
@@ -136,6 +140,12 @@ impl InputContent {
     /// ```
     pub fn file(bytes: impl AsRef<[u8]>, media_type: &str) -> Self {
         Self::FileUrl(data_uri(bytes.as_ref(), media_type))
+    }
+
+    /// A recording from its bytes and media type, such as `"audio/wav"` or
+    /// `"audio/mpeg"`.
+    pub fn audio(bytes: impl AsRef<[u8]>, media_type: &str) -> Self {
+        Self::AudioUrl(data_uri(bytes.as_ref(), media_type))
     }
 
     /// An image from its bytes and media type, such as `"image/png"`.
@@ -187,6 +197,10 @@ mod tests {
         assert_eq!(
             InputContent::image([1u8, 2, 3], "image/png"),
             InputContent::ImageUrl("data:image/png;base64,AQID".into())
+        );
+        assert_eq!(
+            InputContent::audio([1u8, 2, 3], "audio/wav"),
+            InputContent::AudioUrl("data:audio/wav;base64,AQID".into())
         );
     }
 
