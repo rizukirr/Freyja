@@ -6,10 +6,10 @@ edition = "2024"
 # sqlx 0.9 needs 1.94. freyja itself stays at its own, lower floor.
 rust-version = "1.94"
 license = "MIT"
-description = "Postgres and SQLite storage for freyja conversations, through sqlx"
+description = "Postgres, MySQL and SQLite storage for freyja conversations, through sqlx"
 repository = "https://github.com/rizukirr/Freyja"
 documentation = "https://docs.rs/freyja-sqlx"
-keywords = ["llm", "ai", "agent", "sqlx", "postgres"]
+keywords = ["llm", "ai", "agent", "postgres", "mysql"]
 categories = ["database", "asynchronous"]
 
 # No database and no runtime is chosen here. Pick the database with a feature,
@@ -17,6 +17,10 @@ categories = ["database", "asynchronous"]
 [features]
 sqlite = ["sqlx/sqlite"]
 postgres = ["sqlx/postgres"]
+# Without sqlx's `mysql-rsa`, which carries an unfixed advisory. A server
+# using caching_sha2_password then needs TLS for a first login. Enable
+# `sqlx/mysql-rsa` yourself to allow it over plain TCP.
+mysql = ["sqlx/mysql"]
 
 [dependencies]
 freyja = { version = "0.6.3", path = ".." }

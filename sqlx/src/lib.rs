@@ -1,6 +1,8 @@
-//! Postgres and SQLite storage for [freyja] conversations, through [sqlx].
+//! Postgres, MySQL and SQLite storage for [freyja] conversations, through
+//! [sqlx].
 //!
-//! Enable the database you use with the `postgres` or `sqlite` feature. This
+//! Enable the database you use with the `postgres`, `mysql` or `sqlite`
+//! feature. This
 //! crate picks no async runtime: your own `sqlx` dependency does, with a
 //! feature such as `runtime-tokio`.
 //!
@@ -25,7 +27,7 @@
 //! - `freyja_messages` holds one row per message, as JSON text, ordered by an
 //!   auto-increment id.
 //! - `freyja_state` holds what a [`freyja::Memory`] keeps between sends, such
-//!   as a summary, one row per key.
+//!   as a summary, one row per name.
 //!
 //! A message is stored as text, not as Postgres `jsonb`, because `jsonb`
 //! reorders keys and provider reasoning data must replay byte for byte. It can
@@ -40,23 +42,24 @@ pub use sqlx;
 
 // With no database feature the crate is empty, and both dependencies would
 // read as unused.
-#[cfg(not(any(feature = "postgres", feature = "sqlite")))]
+#[cfg(not(any(feature = "postgres", feature = "sqlite", feature = "mysql")))]
 use freyja as _;
 
-#[cfg(any(feature = "postgres", feature = "sqlite"))]
+#[cfg(any(feature = "postgres", feature = "sqlite", feature = "mysql"))]
 use freyja::{Message, Storage, StorageError, StorageFuture};
-#[cfg(any(feature = "postgres", feature = "sqlite"))]
+#[cfg(any(feature = "postgres", feature = "sqlite", feature = "mysql"))]
 use serde_json::Value;
 
-/// Writes one backend. The two differ only in the pool type, the placeholder
-/// style and the auto-increment column.
-#[cfg(any(feature = "postgres", feature = "sqlite"))]
+/// Writes one backend. They differ only in the pool type, the table
+/// definitions, the placeholder style and the upsert.
+#[cfg(any(feature = "postgres", feature = "sqlite", feature = "mysql"))]
 macro_rules! backend {
     (
         $(#[$doc:meta])*
         $name:ident, $pool:ty, $feature:literal,
-        id = $id:literal,
-        p1 = $p1:literal, p2 = $p2:literal, p3 = $p3:literal $(,)?
+        migrate = [$($migrate:literal),+ $(,)?],
+        p1 = $p1:literal, p2 = $p2:literal,
+        upsert = $upsert:literal $(,)?
     ) => {
         $(#[$doc])*
         #[cfg(feature = $feature)]
@@ -88,18 +91,7 @@ macro_rules! backend {
             ///
             /// Safe to run on every start. It changes nothing that exists.
             pub async fn migrate(pool: &$pool) -> Result<(), sqlx::Error> {
-                let statements = [
-                    concat!(
-                        "CREATE TABLE IF NOT EXISTS freyja_messages (id ",
-                        $id,
-                        ", conversation TEXT NOT NULL, message TEXT NOT NULL)"
-                    ),
-                    "CREATE INDEX IF NOT EXISTS freyja_messages_by_conversation \
-                     ON freyja_messages (conversation, id)",
-                    "CREATE TABLE IF NOT EXISTS freyja_state (conversation TEXT NOT NULL, \
-                     key TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY (conversation, key))",
-                ];
-                for statement in statements {
+                for statement in [$($migrate),+] {
                     sqlx::query(statement).execute(pool).await?;
                 }
                 Ok(())
@@ -168,7 +160,7 @@ macro_rules! backend {
                     let value: Option<String> = sqlx::query_scalar(concat!(
                         "SELECT value FROM freyja_state WHERE conversation = ",
                         $p1,
-                        " AND key = ",
+                        " AND name = ",
                         $p2
                     ))
                     .bind(&self.conversation)
@@ -181,15 +173,7 @@ macro_rules! backend {
 
             fn set_state<'a>(&'a mut self, key: &'a str, value: Value) -> StorageFuture<'a, ()> {
                 Box::pin(async move {
-                    sqlx::query(concat!(
-                        "INSERT INTO freyja_state (conversation, key, value) VALUES (",
-                        $p1,
-                        ", ",
-                        $p2,
-                        ", ",
-                        $p3,
-                        ") ON CONFLICT (conversation, key) DO UPDATE SET value = excluded.value"
-                    ))
+                    sqlx::query($upsert)
                     .bind(&self.conversation)
                     .bind(key)
                     .bind(value.to_string())
@@ -210,10 +194,18 @@ backend!(
     PgStorage,
     sqlx::PgPool,
     "postgres",
-    id = "BIGSERIAL PRIMARY KEY",
+    migrate = [
+        "CREATE TABLE IF NOT EXISTS freyja_messages (id BIGSERIAL PRIMARY KEY, \
+         conversation TEXT NOT NULL, message TEXT NOT NULL)",
+        "CREATE INDEX IF NOT EXISTS freyja_messages_by_conversation \
+         ON freyja_messages (conversation, id)",
+        "CREATE TABLE IF NOT EXISTS freyja_state (conversation TEXT NOT NULL, \
+         name TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY (conversation, name))",
+    ],
     p1 = "$1",
     p2 = "$2",
-    p3 = "$3",
+    upsert = "INSERT INTO freyja_state (conversation, name, value) VALUES ($1, $2, $3) \
+              ON CONFLICT (conversation, name) DO UPDATE SET value = excluded.value",
 );
 
 #[cfg(feature = "sqlite")]
@@ -224,8 +216,42 @@ backend!(
     SqliteStorage,
     sqlx::SqlitePool,
     "sqlite",
-    id = "INTEGER PRIMARY KEY AUTOINCREMENT",
+    migrate = [
+        "CREATE TABLE IF NOT EXISTS freyja_messages (id INTEGER PRIMARY KEY AUTOINCREMENT, \
+         conversation TEXT NOT NULL, message TEXT NOT NULL)",
+        "CREATE INDEX IF NOT EXISTS freyja_messages_by_conversation \
+         ON freyja_messages (conversation, id)",
+        "CREATE TABLE IF NOT EXISTS freyja_state (conversation TEXT NOT NULL, \
+         name TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY (conversation, name))",
+    ],
     p1 = "?1",
     p2 = "?2",
-    p3 = "?3",
+    upsert = "INSERT INTO freyja_state (conversation, name, value) VALUES (?1, ?2, ?3) \
+              ON CONFLICT (conversation, name) DO UPDATE SET value = excluded.value",
+);
+
+// MySQL cannot index a TEXT column, so ids are VARCHAR, and its TEXT holds
+// only 64 KB, so bodies are LONGTEXT. It has no CREATE INDEX IF NOT EXISTS,
+// so the index is declared with the table. VALUES() in the upsert is
+// deprecated in MySQL but is the form MariaDB also accepts.
+#[cfg(feature = "mysql")]
+backend!(
+    /// A conversation stored in MySQL or MariaDB.
+    ///
+    /// Run [`MySqlStorage::migrate`] once before the first conversation.
+    /// A conversation id is at most 255 characters.
+    MySqlStorage,
+    sqlx::MySqlPool,
+    "mysql",
+    migrate = [
+        "CREATE TABLE IF NOT EXISTS freyja_messages (id BIGINT AUTO_INCREMENT PRIMARY KEY, \
+         conversation VARCHAR(255) NOT NULL, message LONGTEXT NOT NULL, \
+         INDEX freyja_messages_by_conversation (conversation, id))",
+        "CREATE TABLE IF NOT EXISTS freyja_state (conversation VARCHAR(255) NOT NULL, \
+         name VARCHAR(255) NOT NULL, value LONGTEXT NOT NULL, PRIMARY KEY (conversation, name))",
+    ],
+    p1 = "?",
+    p2 = "?",
+    upsert = "INSERT INTO freyja_state (conversation, name, value) VALUES (?, ?, ?) \
+              ON DUPLICATE KEY UPDATE value = VALUES(value)",
 );
