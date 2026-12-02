@@ -1,15 +1,89 @@
 //! Each backend against the rules every `Storage` keeps, and the behaviour a
-//! database adds: surviving a restart, and keeping conversations apart.
+//! database adds: keeping conversations apart, order, large messages and
+//! surviving a restart.
+//!
+//! SQLite always runs. Postgres runs when `POSTGRES_URL` is set and MySQL when
+//! `MYSQL_URL` is, so CI needs no database server.
+
+#![cfg(any(feature = "postgres", feature = "sqlite", feature = "mysql"))]
+
+use freyja::{Message, Role, Storage};
+use serde_json::json;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+/// A prefix no earlier run used, so a database can be reused between runs.
+fn run_id() -> String {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    format!("{nanos}-{}", std::process::id())
+}
+
+/// Every check that holds for any database backend. `make` builds a backend
+/// for the conversation id it is given.
+async fn database_rules<S: Storage>(make: impl Fn(String) -> S) {
+    let run = run_id();
+    let next = AtomicUsize::new(0);
+    freyja::testing::storage_conformance(|| {
+        make(format!(
+            "{run}-rules-{}",
+            next.fetch_add(1, Ordering::Relaxed)
+        ))
+    })
+    .await;
+
+    // Two conversations in one table do not see each other.
+    let mut a = make(format!("{run}-a"));
+    let mut b = make(format!("{run}-b"));
+    a.append(vec![Message::text(Role::User, "from a")])
+        .await
+        .unwrap();
+    b.append(vec![Message::text(Role::User, "from b")])
+        .await
+        .unwrap();
+    a.set_state("k", json!(1)).await.unwrap();
+    b.clear().await.unwrap();
+    assert!(b.load().await.unwrap().is_empty());
+    assert_eq!(b.state("k").await.unwrap(), None);
+    assert_eq!(
+        a.load().await.unwrap(),
+        vec![Message::text(Role::User, "from a")]
+    );
+    assert_eq!(a.state("k").await.unwrap(), Some(json!(1)));
+
+    // Order holds across many appends.
+    let mut ordered = make(format!("{run}-order"));
+    let turns: Vec<Message> = (0..50)
+        .map(|i| Message::text(Role::User, i.to_string()))
+        .collect();
+    for turn in &turns {
+        ordered.append(vec![turn.clone()]).await.unwrap();
+    }
+    assert_eq!(ordered.load().await.unwrap(), turns);
+
+    // A message past 64 KB, such as one carrying an image, is kept whole.
+    let mut large = make(format!("{run}-large"));
+    let big = vec![Message::text(Role::User, "x".repeat(100_000))];
+    large.append(big.clone()).await.unwrap();
+    large
+        .set_state("big", json!("y".repeat(100_000)))
+        .await
+        .unwrap();
+    assert_eq!(large.load().await.unwrap(), big);
+    assert_eq!(
+        large.state("big").await.unwrap(),
+        Some(json!("y".repeat(100_000)))
+    );
+}
 
 #[cfg(feature = "sqlite")]
 mod sqlite {
-    use freyja::{Message, Role, Storage};
+    use super::*;
     use freyja_sqlx::SqliteStorage;
-    use serde_json::json;
     use sqlx::SqlitePool;
     use sqlx::sqlite::SqliteConnectOptions;
     use std::path::PathBuf;
-    use std::sync::atomic::{AtomicUsize, Ordering};
 
     /// A new database file, removed when the test's value drops.
     struct Db(PathBuf);
@@ -41,15 +115,11 @@ mod sqlite {
     }
 
     #[tokio::test]
-    async fn keeps_the_storage_rules() {
+    async fn keeps_the_database_rules() {
         let db = Db::new("rules");
         let pool = db.open().await;
-        let next = AtomicUsize::new(0);
-        freyja::testing::storage_conformance(|| {
-            let id = next.fetch_add(1, Ordering::Relaxed);
-            SqliteStorage::new(pool.clone(), format!("conversation-{id}"))
-        })
-        .await;
+        SqliteStorage::migrate(&pool).await.unwrap();
+        database_rules(|id| SqliteStorage::new(pool.clone(), id)).await;
     }
 
     #[tokio::test]
@@ -76,76 +146,34 @@ mod sqlite {
             Some(json!("said hi"))
         );
     }
-
-    #[tokio::test]
-    async fn conversations_do_not_see_each_other() {
-        let db = Db::new("apart");
-        let pool = db.open().await;
-        let mut a = SqliteStorage::new(pool.clone(), "a");
-        let mut b = SqliteStorage::new(pool.clone(), "b");
-        a.append(vec![Message::text(Role::User, "from a")])
-            .await
-            .unwrap();
-        b.append(vec![Message::text(Role::User, "from b")])
-            .await
-            .unwrap();
-        a.set_state("k", json!(1)).await.unwrap();
-
-        b.clear().await.unwrap();
-        assert!(b.load().await.unwrap().is_empty());
-        assert_eq!(b.state("k").await.unwrap(), None);
-        assert_eq!(
-            a.load().await.unwrap(),
-            vec![Message::text(Role::User, "from a")]
-        );
-        assert_eq!(a.state("k").await.unwrap(), Some(json!(1)));
-    }
-
-    #[tokio::test]
-    async fn migrate_runs_twice() {
-        let db = Db::new("migrate");
-        let pool = db.open().await;
-        SqliteStorage::migrate(&pool).await.unwrap();
-    }
-
-    #[tokio::test]
-    async fn order_holds_across_appends() {
-        let db = Db::new("order");
-        let mut storage = SqliteStorage::new(db.open().await, "chat");
-        let turns: Vec<Message> = (0..50)
-            .map(|i| Message::text(Role::User, i.to_string()))
-            .collect();
-        for turn in &turns {
-            storage.append(vec![turn.clone()]).await.unwrap();
-        }
-        assert_eq!(storage.load().await.unwrap(), turns);
-    }
 }
 
-/// Runs only when `DATABASE_URL` names a Postgres database, so CI needs no
-/// server. Each run uses fresh conversation ids, so the database can be
-/// reused.
 #[cfg(feature = "postgres")]
 #[tokio::test]
-async fn postgres_keeps_the_storage_rules() {
+async fn postgres_keeps_the_database_rules() {
     use freyja_sqlx::PgStorage;
-    use std::sync::atomic::{AtomicUsize, Ordering};
 
-    let Ok(url) = std::env::var("DATABASE_URL") else {
-        eprintln!("DATABASE_URL is not set, skipping Postgres");
+    let Ok(url) = std::env::var("POSTGRES_URL") else {
+        eprintln!("POSTGRES_URL is not set, skipping Postgres");
         return;
     };
     let pool = sqlx::PgPool::connect(&url).await.unwrap();
     PgStorage::migrate(&pool).await.unwrap();
     PgStorage::migrate(&pool).await.unwrap();
-    let run = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_nanos();
-    let next = AtomicUsize::new(0);
-    freyja::testing::storage_conformance(|| {
-        let id = next.fetch_add(1, Ordering::Relaxed);
-        PgStorage::new(pool.clone(), format!("conformance-{run}-{id}"))
-    })
-    .await;
+    database_rules(|id| PgStorage::new(pool.clone(), id)).await;
+}
+
+#[cfg(feature = "mysql")]
+#[tokio::test]
+async fn mysql_keeps_the_database_rules() {
+    use freyja_sqlx::MySqlStorage;
+
+    let Ok(url) = std::env::var("MYSQL_URL") else {
+        eprintln!("MYSQL_URL is not set, skipping MySQL");
+        return;
+    };
+    let pool = sqlx::MySqlPool::connect(&url).await.unwrap();
+    MySqlStorage::migrate(&pool).await.unwrap();
+    MySqlStorage::migrate(&pool).await.unwrap();
+    database_rules(|id| MySqlStorage::new(pool.clone(), id)).await;
 }
