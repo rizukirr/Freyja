@@ -438,6 +438,7 @@ dependencies = [
 name = "freyja"
 version = "0.7.0"
 dependencies = [
+ "base64 0.23.1",
  "freyja-macros",
  "futures-util",
  "reqwest",

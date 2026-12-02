@@ -4,7 +4,7 @@
 //! Fireworks, DeepSeek, OpenRouter, Ollama, vLLM, and others implement it, so
 //! this one mapping reaches all of them through [`EndpointConfig`].
 
-use crate::dialect::refusal;
+use crate::dialect::{file, refusal};
 use crate::endpoint::{EndpointConfig, TokenLimitField};
 use crate::error::Error;
 use crate::model::{
@@ -77,6 +77,16 @@ enum PartWire<'a> {
     Text { text: &'a str },
     #[serde(rename = "image_url")]
     Image { image_url: ImageUrlWire<'a> },
+    #[serde(rename = "file")]
+    File { file: FileWire<'a> },
+}
+
+/// A file's bytes as a whole data URI, with a name. Verified live against
+/// OpenAI: read on a user turn.
+#[derive(Serialize)]
+struct FileWire<'a> {
+    filename: String,
+    file_data: &'a str,
 }
 
 #[derive(Serialize)]
@@ -149,7 +159,7 @@ impl<'a> Request<'a> {
             let has_image = message
                 .content
                 .iter()
-                .any(|part| matches!(part, InputContent::ImageUrl(_)));
+                .any(|part| matches!(part, InputContent::ImageUrl(_) | InputContent::FileUrl(_)));
 
             let mut text: Vec<&str> = Vec::new();
             let mut parts = Vec::new();
@@ -174,6 +184,20 @@ impl<'a> Request<'a> {
                             image_url: ImageUrlWire { url },
                         });
                     }
+                    // Sent on any role, as an image is. OpenAI answers a file
+                    // on an assistant turn with an error naming the part, and
+                    // another endpoint speaking this format may take it.
+                    InputContent::FileUrl(url) => match file::source(url, config)? {
+                        file::Source::Data { media_type, .. } => parts.push(PartWire::File {
+                            file: FileWire {
+                                filename: file::name(media_type),
+                                file_data: url,
+                            },
+                        }),
+                        file::Source::Link(_) => {
+                            return Err(refusal::unsupported(config, refusal::FILE_LINKS));
+                        }
+                    },
                     InputContent::ToolCall {
                         id,
                         name,
@@ -315,6 +339,33 @@ mod tests {
     fn config() -> EndpointConfig {
         EndpointConfig::new(Dialect::OpenAiChat, "test-endpoint", "https://api.test/v1")
             .default_model("test-model")
+    }
+
+    #[test]
+    fn a_file_goes_as_a_file_part_and_a_link_is_refused() {
+        let request = GenerateRequest::new().message(Message::new(
+            Role::User,
+            vec![
+                InputContent::file(b"%PDF", "application/pdf"),
+                InputContent::Text("Read it".into()),
+            ],
+        ));
+        let json = serde_json::to_value(Request::build(&request, &config()).unwrap()).unwrap();
+        let content = &json["messages"][0]["content"];
+        assert_eq!(
+            content[0],
+            serde_json::json!({"type": "file", "file": {"filename": "document.pdf", "file_data": "data:application/pdf;base64,JVBERg=="}})
+        );
+        assert_eq!(content[1]["text"], "Read it");
+
+        let link = GenerateRequest::new().message(Message::new(
+            Role::User,
+            vec![InputContent::FileUrl("https://e.test/a.pdf".into())],
+        ));
+        let error = Request::build(&link, &config()).err().unwrap();
+        assert!(
+            matches!(error, Error::UnsupportedCapability { capability, .. } if capability == refusal::FILE_LINKS)
+        );
     }
 
     #[test]

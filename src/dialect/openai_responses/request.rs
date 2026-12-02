@@ -1,6 +1,6 @@
 //! Outbound wire format for the OpenAI Responses API.
 
-use crate::dialect::refusal;
+use crate::dialect::{file, refusal};
 use crate::endpoint::EndpointConfig;
 use crate::error::Error;
 use crate::model::{
@@ -77,6 +77,17 @@ enum InputWire<'a> {
     OutputText { text: &'a str },
     #[serde(rename = "input_image")]
     Image { image_url: &'a str },
+    /// Bytes as a whole data URI with a name, or a link. Verified live: both
+    /// were read on a user turn.
+    #[serde(rename = "input_file")]
+    File {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        filename: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        file_data: Option<&'a str>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        file_url: Option<&'a str>,
+    },
 }
 
 #[derive(Serialize)]
@@ -139,6 +150,23 @@ impl<'a> Request<'a> {
                             return Err(refusal::unsupported(config, refusal::IMAGES_OUTSIDE_USER));
                         }
                         pending.push(InputWire::Image { image_url });
+                    }
+                    InputContent::FileUrl(url) => {
+                        if message.role != Role::User {
+                            return Err(refusal::unsupported(config, refusal::FILES_OUTSIDE_USER));
+                        }
+                        pending.push(match file::source(url, config)? {
+                            file::Source::Data { media_type, .. } => InputWire::File {
+                                filename: Some(file::name(media_type)),
+                                file_data: Some(url),
+                                file_url: None,
+                            },
+                            file::Source::Link(link) => InputWire::File {
+                                filename: None,
+                                file_data: None,
+                                file_url: Some(link),
+                            },
+                        });
                     }
                     InputContent::ToolCall {
                         id,
@@ -253,6 +281,43 @@ mod tests {
 
     fn config() -> EndpointConfig {
         EndpointPreset::OpenAi.config()
+    }
+
+    fn files(role: Role) -> GenerateRequest {
+        GenerateRequest::new().message(Message::new(
+            role,
+            vec![
+                InputContent::file(b"%PDF", "application/pdf"),
+                InputContent::FileUrl("https://e.test/a.pdf".into()),
+            ],
+        ))
+    }
+
+    #[test]
+    fn a_file_goes_as_input_file_with_a_name_or_a_link() {
+        let json =
+            serde_json::to_value(Request::build(&files(Role::User), &config()).unwrap()).unwrap();
+        let content = &json["input"][0]["content"];
+        assert_eq!(content[0]["type"], "input_file");
+        assert_eq!(content[0]["filename"], "document.pdf");
+        assert_eq!(
+            content[0]["file_data"],
+            "data:application/pdf;base64,JVBERg=="
+        );
+        assert_eq!(
+            content[1],
+            serde_json::json!({"type": "input_file", "file_url": "https://e.test/a.pdf"})
+        );
+    }
+
+    #[test]
+    fn a_file_outside_a_user_turn_is_refused() {
+        let error = Request::build(&files(Role::Assistant), &config())
+            .err()
+            .unwrap();
+        assert!(
+            matches!(error, Error::UnsupportedCapability { capability, .. } if capability == refusal::FILES_OUTSIDE_USER)
+        );
     }
 
     #[test]

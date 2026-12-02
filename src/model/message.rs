@@ -85,8 +85,13 @@ pub enum Role {
 pub enum InputContent {
     /// Plain text.
     Text(String),
-    /// An image URL or data URI.
+    /// An image URL or data URI. [`InputContent::image`] makes one from
+    /// bytes.
     ImageUrl(String),
+    /// A file the model reads, such as a PDF: a `data:` URI holding its bytes,
+    /// or an `https` link the provider downloads. [`InputContent::file`]
+    /// makes one from bytes.
+    FileUrl(String),
     /// A previously made tool call on an assistant turn.
     ToolCall {
         /// Correlation id.
@@ -108,6 +113,44 @@ pub enum InputContent {
         /// Provider representation.
         data: Value,
     },
+}
+
+impl InputContent {
+    /// A file from its bytes and media type, such as `"application/pdf"` or
+    /// `"text/plain"`, for the model to read.
+    ///
+    /// ```
+    /// use freyja::{InputContent, Message, Role};
+    ///
+    /// # fn run() -> std::io::Result<()> {
+    /// let bytes = std::fs::read("contract.pdf")?;
+    /// let message = Message::new(
+    ///     Role::User,
+    ///     vec![
+    ///         InputContent::file(bytes, "application/pdf"),
+    ///         InputContent::Text("What is the notice period?".into()),
+    ///     ],
+    /// );
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn file(bytes: impl AsRef<[u8]>, media_type: &str) -> Self {
+        Self::FileUrl(data_uri(bytes.as_ref(), media_type))
+    }
+
+    /// An image from its bytes and media type, such as `"image/png"`.
+    pub fn image(bytes: impl AsRef<[u8]>, media_type: &str) -> Self {
+        Self::ImageUrl(data_uri(bytes.as_ref(), media_type))
+    }
+}
+
+/// `data:<media type>;base64,<bytes>`, the form every provider takes.
+fn data_uri(bytes: &[u8], media_type: &str) -> String {
+    use base64::Engine;
+    format!(
+        "data:{media_type};base64,{}",
+        base64::engine::general_purpose::STANDARD.encode(bytes)
+    )
 }
 
 /// How much internal reasoning the model should spend before answering.
@@ -134,6 +177,25 @@ pub enum ReasoningEffort {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bytes_become_a_data_uri() {
+        assert_eq!(
+            InputContent::file(b"%PDF", "application/pdf"),
+            InputContent::FileUrl("data:application/pdf;base64,JVBERg==".into())
+        );
+        assert_eq!(
+            InputContent::image([1u8, 2, 3], "image/png"),
+            InputContent::ImageUrl("data:image/png;base64,AQID".into())
+        );
+    }
+
+    #[test]
+    fn a_file_survives_serde() {
+        let part = InputContent::file(b"%PDF", "application/pdf");
+        let json = serde_json::to_string(&part).unwrap();
+        assert_eq!(serde_json::from_str::<InputContent>(&json).unwrap(), part);
+    }
     #[test]
     fn tool_result_builds_a_tool_turn() {
         let message = Message::tool_result("call_1", "3");

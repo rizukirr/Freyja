@@ -1,6 +1,6 @@
 //! Outbound wire structures for the Gemini Interactions API.
 
-use crate::dialect::refusal;
+use crate::dialect::{file, refusal};
 use crate::endpoint::EndpointConfig;
 use crate::error::Error;
 use crate::model::{
@@ -96,8 +96,24 @@ enum CallStepWire<'a> {
 #[derive(Serialize)]
 #[serde(tag = "type", rename_all = "lowercase")]
 enum ContentWire<'a> {
-    Text { text: &'a str },
-    Image { uri: &'a str },
+    Text {
+        text: &'a str,
+    },
+    Image {
+        uri: &'a str,
+    },
+    /// Bytes go as `data` with their `mime_type`: a data URI in `uri` is
+    /// refused as an unsupported file URI. A link goes as `uri`, with a
+    /// `mime_type` when its extension names one, since without it the
+    /// endpoint trusts whatever type the link's server reports.
+    Document {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        uri: Option<&'a str>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        data: Option<&'a str>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        mime_type: Option<&'a str>,
+    },
 }
 
 #[derive(Serialize)]
@@ -192,6 +208,26 @@ impl<'a> Request<'a> {
                             });
                         }
                         pending.push(ContentWire::Image { uri: url });
+                    }
+                    InputContent::FileUrl(url) => {
+                        if message.role == Role::Tool {
+                            return Err(Error::InvalidRequest {
+                                endpoint: config.name.clone(),
+                                message: "tool messages may only contain tool results".into(),
+                            });
+                        }
+                        pending.push(match file::source(url, config)? {
+                            file::Source::Data { media_type, data } => ContentWire::Document {
+                                uri: None,
+                                data: Some(data),
+                                mime_type: Some(media_type),
+                            },
+                            file::Source::Link(link) => ContentWire::Document {
+                                uri: Some(link),
+                                data: None,
+                                mime_type: file::link_media_type(link),
+                            },
+                        });
                     }
                     InputContent::ToolCall {
                         id,
@@ -480,6 +516,36 @@ mod tests {
     /// The shipped endpoint for this dialect, so tests cover the real defaults.
     fn config() -> EndpointConfig {
         EndpointPreset::Gemini.config()
+    }
+
+    fn files(role: Role) -> GenerateRequest {
+        GenerateRequest::new().message(Message::new(
+            role,
+            vec![
+                InputContent::file(b"%PDF", "application/pdf"),
+                InputContent::FileUrl("https://e.test/a.pdf".into()),
+            ],
+        ))
+    }
+
+    #[test]
+    fn a_file_goes_as_a_document_part() {
+        let json =
+            serde_json::to_value(Request::build(&files(Role::User), &config()).unwrap()).unwrap();
+        let content = &json["input"][0]["content"];
+        assert_eq!(
+            content[0],
+            serde_json::json!({"type": "document", "data": "JVBERg==", "mime_type": "application/pdf"})
+        );
+        assert_eq!(
+            content[1],
+            serde_json::json!({"type": "document", "uri": "https://e.test/a.pdf", "mime_type": "application/pdf"})
+        );
+    }
+
+    #[test]
+    fn a_file_on_a_tool_turn_is_refused() {
+        assert!(Request::build(&files(Role::Tool), &config()).is_err());
     }
 
     #[test]
