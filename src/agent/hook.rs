@@ -5,6 +5,7 @@ use std::time::Duration;
 
 /// What a [`Hook`] tells the loop to do next.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Flow {
     /// Carry on.
     Continue,
