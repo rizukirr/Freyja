@@ -263,13 +263,14 @@ async fn streaming_emits_a_handoff_event() {
         .conversation("desk", InMemoryStorage::new());
     let mut handoffs = Vec::new();
 
-    chat.send_streaming("charged twice", |event| {
-        if let AgentEvent::Handoff { from, to } = event {
-            handoffs.push((from, to));
-        }
-    })
-    .await
-    .unwrap();
+    chat.send("charged twice")
+        .stream(|event| {
+            if let AgentEvent::Handoff { from, to } = event {
+                handoffs.push((from, to));
+            }
+        })
+        .await
+        .unwrap();
 
     assert_eq!(handoffs, vec![("desk".to_string(), "billing".to_string())]);
 }

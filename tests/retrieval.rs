@@ -140,7 +140,8 @@ async fn an_agent_searches_through_the_tool_and_the_query_is_charged() {
 
     let run = Agent::new(model.clone())
         .tool(tool)
-        .ask_with("how long do refunds take?", &cx)
+        .ask("how long do refunds take?")
+        .context(&cx)
         .await
         .unwrap();
 

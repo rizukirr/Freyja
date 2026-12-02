@@ -58,6 +58,137 @@ impl<'c, S: Storage + 'c> std::future::IntoFuture for Compact<'c, S> {
     }
 }
 
+/// What [`Sending`], [`Resuming`] and [`Asking`] add to a run.
+#[derive(Default)]
+pub(crate) struct Options<'c> {
+    cx: Option<&'c Context>,
+    on_event: Option<Box<dyn FnMut(AgentEvent) + Send + 'c>>,
+}
+
+/// How a resume decides each waiting call.
+type Decide<'c> = Box<dyn FnMut(&ToolCall) -> Decision + Send + 'c>;
+
+/// A run in progress.
+type RunFuture<'c> =
+    std::pin::Pin<Box<dyn std::future::Future<Output = Result<Run, Error>> + Send + 'c>>;
+
+/// The builder methods every run shares, and the [`Future`] that starts the
+/// run on its first poll, so a builder is awaited, joined or spawned like any
+/// future.
+///
+/// [`Future`]: std::future::Future
+macro_rules! run_builder {
+    ($what:literal, $builder:ty, [$($generics:tt)*]) => {
+        impl<$($generics)*> $builder {
+            #[doc = concat!("Hands every tool call of this ", $what, " `cx`.")]
+            ///
+            /// The context is where a shared [`crate::Budget`], a
+            /// [`crate::Cancel`] or request state rides, so several runs
+            /// borrowing one context, in a chain or at once, charge one budget
+            /// and stop together.
+            pub fn context(mut self, cx: &'c Context) -> Self {
+                self.options.cx = Some(cx);
+                self
+            }
+
+            #[doc = concat!("Streams every request of this ", $what, ".")]
+            ///
+            /// `on_event` sees the model's text, reasoning and tool calls as
+            /// they arrive, and each tool's result before it goes back to the
+            /// model. The returned [`Run`] and what is stored are the same as
+            /// without streaming.
+            pub fn stream(mut self, on_event: impl FnMut(AgentEvent) + Send + 'c) -> Self {
+                self.options.on_event = Some(Box::new(on_event));
+                self
+            }
+        }
+
+        impl<$($generics)*> std::future::Future for $builder {
+            type Output = Result<Run, Error>;
+
+            fn poll(
+                mut self: std::pin::Pin<&mut Self>,
+                task: &mut std::task::Context<'_>,
+            ) -> std::task::Poll<Self::Output> {
+                let this = &mut *self;
+                if this.running.is_none() {
+                    let options = std::mem::take(&mut this.options);
+                    this.running = Some(this.start(options));
+                }
+                this.running.as_mut().expect("started above").as_mut().poll(task)
+            }
+        }
+    };
+}
+
+/// One question to an agent, with no history. Built by [`Agent::ask`], and
+/// run by awaiting it.
+#[must_use = "an ask does nothing until it is awaited"]
+pub struct Asking<'c> {
+    pub(crate) agent: &'c Agent,
+    pub(crate) message: Option<Message>,
+    pub(crate) options: Options<'c>,
+    pub(crate) running: Option<RunFuture<'c>>,
+}
+
+run_builder!("ask", Asking<'c>, ['c]);
+
+impl<'c> Asking<'c> {
+    fn start(&mut self, options: Options<'c>) -> RunFuture<'c> {
+        let agent = self.agent;
+        let message = self.message.take().expect("an ask starts once");
+        Box::pin(async move {
+            let mut chat = agent.conversation(Vec::new());
+            chat.run_with(message, options).await
+        })
+    }
+}
+
+/// One turn of a conversation. Built by [`Conversation::send`], and run by
+/// awaiting it.
+#[must_use = "a send does nothing until it is awaited"]
+pub struct Sending<'c, S: Storage> {
+    chat: Option<&'c mut Conversation<S>>,
+    message: Option<Message>,
+    options: Options<'c>,
+    running: Option<RunFuture<'c>>,
+}
+
+run_builder!("send", Sending<'c, S>, ['c, S: Storage + 'c]);
+
+impl<'c, S: Storage + 'c> Sending<'c, S> {
+    fn start(&mut self, options: Options<'c>) -> RunFuture<'c> {
+        let chat = self.chat.take().expect("a send starts once");
+        let message = self.message.take().expect("a send starts once");
+        Box::pin(chat.run_with(message, options))
+    }
+}
+
+/// Settling the calls a conversation waits on. Built by
+/// [`Conversation::resume`], and run by awaiting it.
+#[must_use = "a resume does nothing until it is awaited"]
+pub struct Resuming<'c, S: Storage> {
+    chat: Option<&'c mut Conversation<S>>,
+    decide: Option<Decide<'c>>,
+    options: Options<'c>,
+    running: Option<RunFuture<'c>>,
+}
+
+run_builder!("resume", Resuming<'c, S>, ['c, S: Storage + 'c]);
+
+impl<'c, S: Storage + 'c> Resuming<'c, S> {
+    fn start(&mut self, options: Options<'c>) -> RunFuture<'c> {
+        let chat = self.chat.take().expect("a resume starts once");
+        let decide = self.decide.take().expect("a resume starts once");
+        Box::pin(async move {
+            let Options { cx, mut on_event } = options;
+            let empty = Context::new();
+            chat.resume_run(cx.unwrap_or(&empty), decide, on_event.as_deref_mut())
+                .await
+        })
+    }
+}
+
 impl<S: Storage> Conversation<S> {
     pub(crate) fn new(agent: Agent, storage: S) -> Self {
         Self {
@@ -282,42 +413,26 @@ impl<S: Storage> Conversation<S> {
     /// # }
     /// ```
     ///
-    /// Adds one turn and runs the loop.
-    ///
-    /// Equivalent to [`Conversation::send_with`] with an empty context.
-    pub async fn send(&mut self, message: impl Into<Message>) -> Result<Run, Error> {
-        self.send_with(message, &Context::new()).await
-    }
-
-    /// Adds one turn and runs the loop with per-run context.
+    /// Adds one turn and runs the loop, once awaited.
     ///
     /// Loads from storage, repairs the transcript, appends the turn, runs the
     /// loop, then writes the new turns back. Storage is written last, so a
     /// failed run records nothing. Trimming is the backend's business and has
     /// already happened inside `load`.
-    pub async fn send_with(
-        &mut self,
-        message: impl Into<Message>,
-        cx: &Context,
-    ) -> Result<Run, Error> {
-        self.run(message.into(), cx, None).await
-    }
-
-    /// Adds one turn and runs the loop, streaming as it goes.
     ///
-    /// The same run as [`Conversation::send`], with every request streamed:
-    /// `on_event` sees the model's text, reasoning and tool calls as they
-    /// arrive, and each tool's result before it goes back to the model. The
-    /// returned [`Run`] and what is written to storage are the same as `send`
-    /// would produce.
+    /// [`Sending::context`] hands every tool call a [`Context`], and
+    /// [`Sending::stream`] streams every request:
     ///
     /// ```no_run
     /// # async fn run(agent: freyja::Agent) -> Result<(), freyja::Error> {
-    /// use freyja::{AgentEvent, InMemoryStorage, StreamEvent};
+    /// use freyja::{AgentEvent, Context, InMemoryStorage, StreamEvent};
     ///
     /// let mut chat = agent.conversation(InMemoryStorage::new());
+    /// let cx = Context::new();
     /// let run = chat
-    ///     .send_streaming("what's 2 + 2?", |event| match event {
+    ///     .send("what's 2 + 2?")
+    ///     .context(&cx)
+    ///     .stream(|event| match event {
     ///         AgentEvent::Model(StreamEvent::TextDelta(text)) => print!("{text}"),
     ///         AgentEvent::ToolResult { name, output, .. } => println!("[{name}: {output}]"),
     ///         _ => {}
@@ -327,23 +442,13 @@ impl<S: Storage> Conversation<S> {
     /// # Ok(())
     /// # }
     /// ```
-    pub async fn send_streaming(
-        &mut self,
-        message: impl Into<Message>,
-        on_event: impl FnMut(AgentEvent) + Send,
-    ) -> Result<Run, Error> {
-        self.send_streaming_with(message, &Context::new(), on_event)
-            .await
-    }
-
-    /// [`Conversation::send_streaming`] with per-run context.
-    pub async fn send_streaming_with(
-        &mut self,
-        message: impl Into<Message>,
-        cx: &Context,
-        mut on_event: impl FnMut(AgentEvent) + Send,
-    ) -> Result<Run, Error> {
-        self.run(message.into(), cx, Some(&mut on_event)).await
+    pub fn send(&mut self, message: impl Into<Message>) -> Sending<'_, S> {
+        Sending {
+            chat: Some(self),
+            message: Some(message.into()),
+            options: Options::default(),
+            running: None,
+        }
     }
 
     /// The tool calls waiting for an answer: every unanswered call of the
@@ -391,44 +496,22 @@ impl<S: Storage> Conversation<S> {
     /// # }
     /// ```
     ///
+    /// It takes [`Resuming::context`] and [`Resuming::stream`] as
+    /// [`Conversation::send`] does.
+    ///
     /// # Errors
     ///
     /// Fails when no call is waiting, and as [`Conversation::send`] does.
-    pub async fn resume(
-        &mut self,
-        decide: impl FnMut(&ToolCall) -> Decision + Send,
-    ) -> Result<Run, Error> {
-        self.resume_with(&Context::new(), decide).await
-    }
-
-    /// [`Conversation::resume`] with per-run context.
-    pub async fn resume_with(
-        &mut self,
-        cx: &Context,
-        decide: impl FnMut(&ToolCall) -> Decision + Send,
-    ) -> Result<Run, Error> {
-        self.resume_run(cx, decide, None).await
-    }
-
-    /// [`Conversation::resume`], streaming as [`Conversation::send_streaming`]
-    /// does.
-    pub async fn resume_streaming(
-        &mut self,
-        decide: impl FnMut(&ToolCall) -> Decision + Send,
-        on_event: impl FnMut(AgentEvent) + Send,
-    ) -> Result<Run, Error> {
-        self.resume_streaming_with(&Context::new(), decide, on_event)
-            .await
-    }
-
-    /// [`Conversation::resume_streaming`] with per-run context.
-    pub async fn resume_streaming_with(
-        &mut self,
-        cx: &Context,
-        decide: impl FnMut(&ToolCall) -> Decision + Send,
-        mut on_event: impl FnMut(AgentEvent) + Send,
-    ) -> Result<Run, Error> {
-        self.resume_run(cx, decide, Some(&mut on_event)).await
+    pub fn resume<'c>(
+        &'c mut self,
+        decide: impl FnMut(&ToolCall) -> Decision + Send + 'c,
+    ) -> Resuming<'c, S> {
+        Resuming {
+            chat: Some(self),
+            decide: Some(Box::new(decide)),
+            options: Options::default(),
+            running: None,
+        }
     }
 
     async fn resume_run(
@@ -543,6 +626,14 @@ impl<S: Storage> Conversation<S> {
             }
             None => Ok(stored),
         }
+    }
+
+    /// [`Conversation::run`] with a builder's options.
+    async fn run_with(&mut self, turn: Message, options: Options<'_>) -> Result<Run, Error> {
+        let Options { cx, mut on_event } = options;
+        let empty = Context::new();
+        self.run(turn, cx.unwrap_or(&empty), on_event.as_deref_mut())
+            .await
     }
 
     /// Loads, repairs, runs and stores one turn, the body every `send` shares.

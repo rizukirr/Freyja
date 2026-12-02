@@ -230,7 +230,8 @@ async fn a_streaming_run_is_one_span_too() {
 
     let agent = Agent::new(script()).tool(add).hook(Tracing::new());
     let mut chat = agent.conversation(InMemoryStorage::new());
-    chat.send_streaming("add 1 and 2", |_event| {})
+    chat.send("add 1 and 2")
+        .stream(|_event| {})
         .await
         .expect("run");
 

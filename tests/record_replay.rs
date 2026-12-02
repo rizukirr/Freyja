@@ -143,10 +143,7 @@ async fn a_streaming_run_is_recorded_too() {
     let recorder = Arc::new(Recorder::new(script()));
     let agent = Agent::new(recorder.clone()).tool(add);
     let mut chat = agent.conversation(InMemoryStorage::new());
-    let run = chat
-        .send_streaming("add 1 and 2", |_event| {})
-        .await
-        .unwrap();
+    let run = chat.send("add 1 and 2").stream(|_event| {}).await.unwrap();
     recorder.save(&file).unwrap();
 
     let replayed = Agent::new(ScriptedModel::replay(&file).unwrap())

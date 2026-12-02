@@ -342,7 +342,7 @@ async fn a_paused_conversation_resumes_from_a_reopened_file() {
 }
 
 #[tokio::test]
-async fn resume_streaming_reports_the_resumed_results() {
+async fn a_streamed_resume_reports_the_resumed_results() {
     let model = Arc::new(
         ScriptedModel::new()
             .respond(calls(vec![call("a", "act", "{}")], 0))
@@ -354,7 +354,8 @@ async fn resume_streaming_reports_the_resumed_results() {
     chat.send("go").await.unwrap();
 
     let mut events = Vec::new();
-    chat.resume_streaming(|_| Decision::Allow, |event| events.push(event))
+    chat.resume(|_| Decision::Allow)
+        .stream(|event| events.push(event))
         .await
         .unwrap();
 

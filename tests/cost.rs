@@ -98,7 +98,8 @@ async fn a_run_charges_by_the_reported_model_and_stops_at_the_limit() {
         .limit(1.0);
     let run = Agent::new(model.clone())
         .conversation(InMemoryStorage::new())
-        .send_with("go", &context(&cost))
+        .send("go")
+        .context(&context(&cost))
         .await
         .unwrap();
 
@@ -113,7 +114,8 @@ async fn a_spent_limit_stops_before_any_call() {
     let cost = Cost::per_million(1.0, 0.0).limit(1.0);
     cost.charge("m", &Usage::new(1_000_000, 0));
     let run = Agent::new(model.clone())
-        .ask_with("go", &context(&cost))
+        .ask("go")
+        .context(&context(&cost))
         .await
         .unwrap();
 
@@ -134,7 +136,8 @@ async fn a_helper_on_another_model_charges_the_same_cost() {
         .model("pricey", 5.0, 0.0);
     let run = Agent::new(main_model.clone())
         .tool(helper)
-        .ask_with("go", &context(&cost))
+        .ask("go")
+        .context(&context(&cost))
         .await
         .unwrap();
 

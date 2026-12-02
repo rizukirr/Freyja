@@ -384,7 +384,8 @@ async fn a_tool_reads_per_run_state_out_of_the_context() {
     let mut messages = Vec::new();
     let run = agent
         .conversation(&mut messages)
-        .send_with("who am I?", &context)
+        .send("who am I?")
+        .context(&context)
         .await
         .unwrap();
 
@@ -546,7 +547,8 @@ async fn the_guard_reads_the_context() {
     let mut messages = Vec::new();
     allowed
         .conversation(&mut messages)
-        .send_with("who am I?", &context)
+        .send("who am I?")
+        .context(&context)
         .await
         .expect("run_with");
 
@@ -949,7 +951,7 @@ fn sse(frames: &[&str]) -> &'static str {
 }
 
 #[tokio::test]
-async fn send_streaming_runs_the_tool_loop_and_reports_every_step() {
+async fn a_streamed_send_runs_the_tool_loop_and_reports_every_step() {
     let calls = sse(&[
         r#"{"id":"c1","model":"test-model","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"add","arguments":""}}]}}]}"#,
         r#"{"id":"c1","model":"test-model","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"{\"a\":20,\"b\":22}"}}]}}]}"#,
@@ -967,7 +969,8 @@ async fn send_streaming_runs_the_tool_loop_and_reports_every_step() {
     let mut events = Vec::new();
     let run = agent
         .conversation(&mut messages)
-        .send_streaming("What is 20 + 22?", |event| events.push(event))
+        .send("What is 20 + 22?")
+        .stream(|event| events.push(event))
         .await
         .unwrap();
 
@@ -1025,7 +1028,7 @@ fn every_send_can_be_spawned() {
     let agent = Agent::new(client("http://127.0.0.1:9".into()));
     let mut chat = agent.conversation(InMemoryStorage::new());
     assert_send(chat.send("hi"));
-    assert_send(chat.send_streaming("hi", |_| {}));
+    assert_send(chat.send("hi").stream(|_| {}));
 }
 
 fn used(total: u64, status: ResponseStatus, content: Vec<OutputContent>) -> GenerateResponse {
@@ -1130,6 +1133,25 @@ async fn a_streaming_run_honours_the_budget() {
         .respond(answer(10));
     let agent = Agent::new(model).tool(add).token_budget(100);
     let mut chat = agent.conversation(InMemoryStorage::new());
-    let run = chat.send_streaming("add", |_event| {}).await.unwrap();
+    let run = chat.send("add").stream(|_event| {}).await.unwrap();
     assert_eq!(run.stop, StopReason::OverBudget);
+}
+
+#[tokio::test]
+async fn an_ask_and_a_send_are_futures_for_combinators() {
+    fn future<F: std::future::Future>(f: F) -> F {
+        f
+    }
+    let agent = Agent::new(ScriptedModel::new().text("one").text("two").text("three"));
+    let cx = Context::new();
+    let (first, second) = tokio::join!(
+        future(agent.ask("a")),
+        future(agent.ask("b").context(&cx).stream(|_| {}))
+    );
+    let mut answers = [first.unwrap().answer, second.unwrap().answer];
+    answers.sort();
+    assert_eq!(answers, ["one", "two"]);
+
+    let mut chat = agent.conversation(InMemoryStorage::new());
+    assert_eq!(future(chat.send("c")).await.unwrap().answer, "three");
 }

@@ -14,7 +14,7 @@ mod tracing;
 
 pub use budget::Budget;
 pub use cancel::Cancel;
-pub use conversation::{Compact, Conversation};
+pub use conversation::{Asking, Compact, Conversation, Resuming, Sending};
 pub use cost::Cost;
 pub use hook::{Flow, Hook};
 pub use team::Team;
@@ -79,7 +79,7 @@ pub struct Run {
     pub agent: Option<String>,
 }
 
-/// One thing that happened during [`Conversation::send_streaming`], as it
+/// One thing that happened during [`Sending::stream`], as it
 /// happens.
 ///
 /// The enum is `#[non_exhaustive]`: match with a trailing `_ => {}` arm.
@@ -445,15 +445,9 @@ impl Agent {
     /// # Ok(())
     /// # }
     /// ```
-    pub async fn ask(&self, message: impl Into<Message>) -> Result<Run, Error> {
-        self.conversation(Vec::new()).send(message).await
-    }
-
-    /// [`Agent::ask`] with a [`Context`] handed to every tool call.
     ///
-    /// The context is where a shared [`crate::Budget`], a [`crate::Cancel`]
-    /// or request state rides, so several calls borrowing one context, in a
-    /// chain or run at once, charge one budget and stop together.
+    /// It takes [`Asking::context`] and [`Asking::stream`] as
+    /// [`Conversation::send`] does:
     ///
     /// ```no_run
     /// # async fn run(agent: freyja::Agent) -> Result<(), freyja::Error> {
@@ -461,12 +455,17 @@ impl Agent {
     ///
     /// let mut cx = Context::new();
     /// cx.insert(Budget::tokens(10_000));
-    /// println!("{}", agent.ask_with("What is 20 + 22?", &cx).await?.answer);
+    /// println!("{}", agent.ask("What is 20 + 22?").context(&cx).await?.answer);
     /// # Ok(())
     /// # }
     /// ```
-    pub async fn ask_with(&self, message: impl Into<Message>, cx: &Context) -> Result<Run, Error> {
-        self.conversation(Vec::new()).send_with(message, cx).await
+    pub fn ask(&self, message: impl Into<Message>) -> Asking<'_> {
+        Asking {
+            agent: self,
+            message: Some(message.into()),
+            options: conversation::Options::default(),
+            running: None,
+        }
     }
 
     /// Wraps a backend failure, which has no endpoint of its own.

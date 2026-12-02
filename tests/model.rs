@@ -134,7 +134,8 @@ async fn streaming_replays_a_model_that_cannot_stream() {
     let mut events = Vec::new();
 
     let run = chat
-        .send_streaming("add 1 and 2", |event| events.push(event))
+        .send("add 1 and 2")
+        .stream(|event| events.push(event))
         .await
         .expect("run");
 
