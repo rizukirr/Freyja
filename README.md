@@ -45,7 +45,7 @@ async fn main() -> Result<(), freyja::Error> {
 
 | Area | What you get |
 |---|---|
-| Agents | Tools from plain functions, parallel tool calls, guards that approve or refuse a call, pausing for a human, hooks around every call |
+| Agents | Tools from plain functions or any MCP server, parallel tool calls, guards that approve or refuse a call, pausing for a human, hooks around every call |
 | Conversations | In-memory, file, Postgres, MySQL or SQLite storage, windows and summaries that keep long chats within the context |
 | Multi-agent | One agent as another's tool, and teams that hand a conversation to each other |
 | Control | Token budgets, dollar cost limits and a stop signal, each shared by every agent in a request |

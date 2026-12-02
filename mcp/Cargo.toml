@@ -1,0 +1,35 @@
+[package]
+name = "freyja-mcp"
+# Released together with freyja, at the same version.
+version = "0.6.3"
+edition = "2024"
+rust-version = "1.88"
+license = "MIT"
+description = "MCP servers' tools for freyja agents, through the official rmcp SDK"
+repository = "https://github.com/rizukirr/Freyja"
+documentation = "https://docs.rs/freyja-mcp"
+keywords = ["llm", "ai", "agent", "mcp", "tools"]
+categories = ["api-bindings", "asynchronous"]
+
+# Both transports are on by default. Turn one off to keep its dependencies
+# out of the build. MCP spawns processes and runs background tasks, so this
+# crate needs tokio, unlike freyja itself.
+[features]
+default = ["stdio", "http"]
+stdio = ["rmcp/transport-child-process"]
+http = ["rmcp/transport-streamable-http-client-reqwest", "rmcp/reqwest"]
+
+[dependencies]
+freyja = { version = "0.6.3", path = ".." }
+rmcp = { version = "3.12.0", default-features = false, features = ["client"] }
+serde_json = "1.0.151"
+tokio = { version = "1", features = ["process"] }
+
+[dev-dependencies]
+rmcp = { version = "3.12.0", default-features = false, features = ["client", "server", "macros", "transport-async-rw"] }
+schemars = "1.2.2"
+serde = { version = "1.0.229", features = ["derive"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "io-util", "time"] }
+
+[package.metadata.docs.rs]
+all-features = true

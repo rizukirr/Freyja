@@ -90,6 +90,9 @@ jobs:
       # SQLite runs here. Postgres and MySQL skip with no POSTGRES_URL or
       # MYSQL_URL.
       - run: cargo test -p freyja-sqlx --all-features
+      # Against a server in the same process. The npx test skips without
+      # FREYJA_MCP_NPX.
+      - run: cargo test -p freyja-mcp --all-features
       # Doctests run separately on stable; they are not covered by --all-targets.
       - run: cargo test --doc
 
@@ -100,7 +103,7 @@ jobs:
       - uses: actions/checkout@v4
       - run: rustup update stable && rustup default stable
       # Catches what would break a docs.rs build after publishing.
-      - run: cargo doc --no-deps --all-features -p freyja -p freyja-sqlx
+      - run: cargo doc --no-deps --all-features -p freyja -p freyja-sqlx -p freyja-mcp
         env:
           RUSTDOCFLAGS: -D warnings
 
@@ -114,6 +117,8 @@ jobs:
         run: echo "version=$(grep '^rust-version' Cargo.toml | cut -d'"' -f2)" >> "$GITHUB_OUTPUT"
       - run: rustup toolchain install ${{ steps.msrv.outputs.version }} --profile minimal
       - run: cargo +${{ steps.msrv.outputs.version }} check --all-targets
+      # freyja-mcp claims the same floor as freyja.
+      - run: cargo +${{ steps.msrv.outputs.version }} check -p freyja-mcp --all-targets --all-features
       # freyja-sqlx has its own, higher floor, set by sqlx.
       - id: sqlx
         run: echo "version=$(grep '^rust-version' sqlx/Cargo.toml | cut -d'"' -f2)" >> "$GITHUB_OUTPUT"
@@ -127,7 +132,7 @@ jobs:
       - uses: actions/checkout@v4
       - run: rustup update stable && rustup default stable
       # Fails on missing metadata, bad links, or anything cargo publish would reject.
-      # --workspace packages freyja-macros, freyja and freyja-sqlx together and
+      # --workspace packages freyja-macros, freyja and its add-on crates together and
       # resolves each from the others, so the check holds before any is on
       # crates.io.
       - run: cargo publish --workspace --dry-run
