@@ -322,3 +322,23 @@ async fn nothing_is_sent_for_a_batch_that_cannot_go() {
     ));
     assert!(sent.try_recv().is_err());
 }
+
+#[tokio::test]
+async fn extra_body_fields_reach_the_batch_params() {
+    let (base, sent) = common::serve(&[http(
+        "200 OK",
+        r#"{"id":"msgbatch_1","processing_status":"in_progress"}"#,
+    )]);
+    let client = Client::custom(Dialect::Anthropic, "anthropic", base, "key");
+    let request = hi("a").request.extra_for(
+        Dialect::Anthropic,
+        serde_json::json!({"metadata": {"user_id": "u-1"}}),
+    );
+    client
+        .submit_batch(&[BatchRequest::new("a", request)])
+        .await
+        .unwrap();
+    let head = sent.recv().unwrap();
+    let body: serde_json::Value = serde_json::from_str(request_body(&head)).unwrap();
+    assert_eq!(body["requests"][0]["params"]["metadata"]["user_id"], "u-1");
+}

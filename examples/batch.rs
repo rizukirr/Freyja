@@ -16,8 +16,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     ];
     let request = GenerateRequest::new()
         .message(Message::text(Role::System, "Reply with exactly: hi"))
-        .message(Message::text(Role::User, "hi"))
-        .max_tokens(64);
+        .message(Message::text(Role::User, "hi"));
 
     for client in &clients {
         let batch = client
