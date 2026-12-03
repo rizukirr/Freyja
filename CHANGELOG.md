@@ -2,7 +2,9 @@
 
 Notable changes per release. Freyja is pre-1.0, so a minor version may break.
 
-## Unreleased
+## 0.7.3 - 2026-12-03
+
+A backup model when the first is down, and batches at half price on OpenAI and Anthropic.
 
 ### Added
 
