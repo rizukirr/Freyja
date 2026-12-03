@@ -1,6 +1,6 @@
 //! The conversation in a file, one JSON record per line.
 
-use crate::{InMemoryStorage, Message, Storage, StorageError, StorageFuture};
+use crate::{InMemoryStorage, Message, Storage, StorageFuture};
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
 use std::fs::{File, OpenOptions};
@@ -66,8 +66,21 @@ impl JsonlStorage {
     ///
     /// A final line the process died while writing is cut off, so a crash
     /// loses at most the tail of the last run. A line that does not parse
-    /// anywhere else is an error, and so is a file written by a newer format.
-    pub fn open(path: impl AsRef<Path>) -> Result<Self, StorageError> {
+    /// anywhere else is an error, and so is a file written by a newer format,
+    /// both with [`std::io::ErrorKind::InvalidData`].
+    ///
+    /// An [`std::io::Error`], so `?` passes it on from a function returning
+    /// `Box<dyn Error>` or an `anyhow::Error`:
+    ///
+    /// ```no_run
+    /// use freyja::{Agent, JsonlStorage};
+    ///
+    /// async fn reply(agent: &Agent, text: &str) -> Result<String, Box<dyn std::error::Error>> {
+    ///     let mut chat = agent.conversation(JsonlStorage::open("chat.jsonl")?);
+    ///     Ok(chat.send(text).await?.answer)
+    /// }
+    /// ```
+    pub fn open(path: impl AsRef<Path>) -> std::io::Result<Self> {
         let mut options = OpenOptions::new();
         options.read(true).write(true).create(true).truncate(false);
         // A transcript is the conversation itself, so a new one is readable by
@@ -100,7 +113,10 @@ impl JsonlStorage {
             match record {
                 Record::Header { version } if version == VERSION => {}
                 Record::Header { version } => {
-                    return Err(format!("unsupported transcript version {version}").into());
+                    return Err(std::io::Error::new(
+                        std::io::ErrorKind::InvalidData,
+                        format!("unsupported transcript version {version}"),
+                    ));
                 }
                 Record::Message(message) => messages.push(message.into_owned()),
                 Record::State { key, value } => {
