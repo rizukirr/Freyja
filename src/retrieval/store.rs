@@ -38,7 +38,10 @@ pub trait VectorStore: Send + Sync {
     /// `filter`, an equal value, and returns how many it deleted. So
     /// `{"source": "a.md"}` deletes every chunk of `a.md`, and a second key
     /// narrows it further. A `filter` that is not an object with at least one
-    /// key is an error and deletes nothing.
+    /// key is an error and deletes nothing. Values are compared the way the
+    /// store compares them, so a number may match differently: Postgres finds
+    /// `2` equal to `2.0`, and `InMemoryVectors` does not. Store numbers and
+    /// filter by them in one form.
     ///
     /// The default refuses: a store that keeps the default cannot delete.
     fn delete<'a>(&'a self, filter: &'a Value) -> StorageFuture<'a, usize> {
