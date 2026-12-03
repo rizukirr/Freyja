@@ -114,6 +114,7 @@ pub use agent::{
     Flow, Hook, Resuming, Run, Sending, StopReason, Team, ToolCall,
 };
 pub use client::Client;
+pub use client::batch::{Batch, BatchCounts, BatchOutcome, BatchRequest, BatchResult, BatchStatus};
 pub use client::error;
 pub use client::fallback::Fallback;
 pub use client::provider::{Model, ModelFuture};
