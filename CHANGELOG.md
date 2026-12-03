@@ -2,7 +2,9 @@
 
 Notable changes per release. Freyja is pre-1.0, so a minor version may break.
 
-## Unreleased
+## 0.7.4 - 2026-12-03
+
+Long-term memory: facts kept in an index reach every request, and can be deleted by metadata.
 
 ### Added
 
