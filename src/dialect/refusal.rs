@@ -64,6 +64,9 @@ pub(crate) const AUDIO_OUTSIDE_USER: &str = "audio outside user messages";
 /// Audio given as a link rather than as bytes.
 pub(crate) const AUDIO_LINKS: &str = "audio given as links";
 
+/// Sending many requests at once, to be answered later at a discount.
+pub(crate) const BATCH: &str = "batch";
+
 /// How well a refusal is known to be true.
 ///
 /// The table below is compiled under `cfg(test)` only: nothing reads it at
@@ -191,6 +194,15 @@ pub(crate) const REFUSALS: &[Refusal] = &[
                Expected string`. There is no richer shape to put an image in.",
     },
     Refusal {
+        dialect: Dialect::Gemini,
+        capability: BATCH,
+        evidence: Evidence::Structural,
+        note: "Gemini batches take generateContent bodies only. Google's \
+               Interactions overview lists the Batch API among the features \
+               not yet available in the Interactions API, which is the API \
+               this dialect speaks.",
+    },
+    Refusal {
         dialect: Dialect::Anthropic,
         capability: CONVERSATION_CONTINUATION,
         evidence: Evidence::Structural,
@@ -252,10 +264,10 @@ mod tests {
         };
 
         assert_eq!(count(Evidence::Probed), 11, "endpoint asked, said no");
-        assert_eq!(count(Evidence::Structural), 4, "no field could exist");
+        assert_eq!(count(Evidence::Structural), 5, "no field could exist");
         assert_eq!(count(Evidence::Unverified), 0, "nobody has checked");
         assert_eq!(count(Evidence::Refuted), 0, "known wrong, still shipping");
-        assert_eq!(REFUSALS.len(), 15);
+        assert_eq!(REFUSALS.len(), 16);
     }
 
     /// A dialect refusing the same capability twice means two code paths

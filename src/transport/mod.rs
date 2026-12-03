@@ -311,6 +311,123 @@ pub(crate) async fn read_error_body(
     Ok(into_text(body))
 }
 
+/// Sends a request with any method, and a body with its media type when one
+/// is given.
+///
+/// For the batch endpoints, which need `GET` and a multipart upload. The
+/// media type given replaces any `Content-Type` an endpoint header set, since
+/// a multipart body cannot be read without its own boundary.
+pub(crate) async fn send(
+    http: &reqwest::Client,
+    config: &EndpointConfig,
+    api_key: Option<&str>,
+    method: reqwest::Method,
+    url: String,
+    body: Option<(Vec<u8>, &str)>,
+) -> Result<reqwest::Response, Error> {
+    let url = apply_query_auth(url, config, api_key);
+    let failed =
+        |error: reqwest::Error| Error::transport(config.name.clone(), &error, Some(config));
+    let mut request = apply_headers(http.request(method, url), config, api_key)
+        .build()
+        .map_err(failed)?;
+    if let Some((body, media_type)) = body {
+        let value = reqwest::header::HeaderValue::from_str(media_type).map_err(|error| {
+            Error::InvalidRequest {
+                endpoint: config.name.clone(),
+                message: error.to_string(),
+            }
+        })?;
+        request
+            .headers_mut()
+            .insert(reqwest::header::CONTENT_TYPE, value);
+        *request.body_mut() = Some(body.into());
+    }
+    http.execute(request).await.map_err(failed)
+}
+
+/// Splits a body into lines as its chunks arrive, refusing a line longer than
+/// its limit.
+///
+/// A batch's results can pass [`MAX_BODY_BYTES`] as a whole, so they are read
+/// a line at a time, and each line is held to the ceiling instead.
+pub(crate) struct Lines {
+    pending: Vec<u8>,
+    limit: usize,
+}
+
+impl Lines {
+    pub(crate) fn new(limit: usize) -> Self {
+        Self {
+            pending: Vec::new(),
+            limit,
+        }
+    }
+
+    /// Adds `bytes` and returns the lines they complete, without their line
+    /// endings. Empty lines are dropped.
+    pub(crate) fn feed(
+        &mut self,
+        mut bytes: &[u8],
+        endpoint: &std::sync::Arc<str>,
+    ) -> Result<Vec<String>, Error> {
+        let mut lines = Vec::new();
+        while let Some(end) = bytes.iter().position(|&byte| byte == b'\n') {
+            self.push(&bytes[..end], endpoint)?;
+            lines.extend(self.take());
+            bytes = &bytes[end + 1..];
+        }
+        self.push(bytes, endpoint)?;
+        Ok(lines)
+    }
+
+    /// The last line, when the body did not end in a newline.
+    pub(crate) fn finish(mut self) -> Option<String> {
+        self.take()
+    }
+
+    fn push(&mut self, bytes: &[u8], endpoint: &std::sync::Arc<str>) -> Result<(), Error> {
+        if self.pending.len() + bytes.len() > self.limit {
+            return Err(Error::InvalidResponse {
+                endpoint: endpoint.clone(),
+                message: format!("a line of the body grew past {} bytes", self.limit),
+            });
+        }
+        self.pending.extend_from_slice(bytes);
+        Ok(())
+    }
+
+    fn take(&mut self) -> Option<String> {
+        let line = into_text(std::mem::take(&mut self.pending));
+        let line = line.trim_end_matches('\r');
+        (!line.is_empty()).then(|| line.to_string())
+    }
+}
+
+/// Calls `each` with every line of a response body, holding one line at a
+/// time, each at most `limit` bytes.
+pub(crate) async fn for_each_line(
+    mut response: reqwest::Response,
+    endpoint: &std::sync::Arc<str>,
+    limit: usize,
+    mut each: impl FnMut(&str) -> Result<(), Error>,
+) -> Result<(), Error> {
+    let mut lines = Lines::new(limit);
+    while let Some(chunk) = response
+        .chunk()
+        .await
+        .map_err(|error| Error::transport(endpoint.clone(), &error, None))?
+    {
+        for line in lines.feed(&chunk, endpoint)? {
+            each(&line)?;
+        }
+    }
+    match lines.finish() {
+        Some(line) => each(&line),
+        None => Ok(()),
+    }
+}
+
 /// Reads `Retry-After`, clamped to [`crate::error::MAX_RETRY_AFTER`].
 ///
 /// Only the `delay-seconds` form of RFC 9110 §10.2.3 is read. The `HTTP-date`
@@ -646,5 +763,30 @@ mod tests {
                 body.len()
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod line_tests {
+    use super::Lines;
+    use crate::error::Error;
+
+    #[test]
+    fn lines_split_across_chunks_come_back_whole() {
+        let endpoint = "test".into();
+        let mut lines = Lines::new(64);
+        let mut seen = lines.feed(b"{\"a\":1}\n{\"b\"", &endpoint).unwrap();
+        seen.extend(lines.feed(b":2}\r\n\n{\"c\":3}", &endpoint).unwrap());
+        seen.extend(lines.finish());
+        assert_eq!(seen, ["{\"a\":1}", "{\"b\":2}", "{\"c\":3}"]);
+    }
+
+    #[test]
+    fn a_line_past_the_limit_is_refused() {
+        let endpoint = "test".into();
+        let mut lines = Lines::new(16);
+        lines.feed(b"0123456789", &endpoint).unwrap();
+        let error = lines.feed(b"0123456789\n", &endpoint).unwrap_err();
+        assert!(matches!(error, Error::InvalidResponse { .. }));
     }
 }

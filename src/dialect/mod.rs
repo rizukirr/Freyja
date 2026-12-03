@@ -7,7 +7,7 @@ pub(crate) mod gemini;
 pub(crate) mod openai_chat;
 pub(crate) mod openai_responses;
 
-mod refusal;
+pub(crate) mod refusal;
 
 #[cfg(test)]
 pub(crate) mod sse {
