@@ -1,5 +1,6 @@
 //! The public client API.
 
+pub(crate) mod batch;
 pub mod error;
 pub(crate) mod fallback;
 pub(crate) mod provider;
