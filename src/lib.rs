@@ -116,6 +116,7 @@ pub use agent::{
 pub use client::Client;
 pub use client::error;
 pub use client::provider::{Model, ModelFuture};
+pub use client::retry::Retry;
 pub use dialect::Dialect;
 pub use endpoint::{Auth, EndpointConfig, EndpointPreset, TokenLimitField};
 pub use error::{Error, TransportError};

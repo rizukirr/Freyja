@@ -12,7 +12,12 @@ Notable changes per release. Freyja is pre-1.0, so a minor version may break.
 - A file on a turn the provider refuses is `UnsupportedCapability` with `files outside user messages`, and a link on OpenAI Chat Completions is `UnsupportedCapability` with `files given as links`.
 - Anthropic requests ask for prompt caching with a top-level `cache_control`, so each turn reads the transcript the last one wrote at a tenth of the input price. `EndpointConfig::prompt_cache(false)` turns it off. OpenAI and Gemini cache on their own.
 - `Usage::cached_input_tokens` and `Usage::cache_write_tokens` report the cached part of the input on all four dialects, and `Usage::cached(read, written)` sets them. `Usage` implements `+=`.
+- `Retry` wraps a model and tries a failed call again when the error is retryable, waiting what the endpoint asks or one, two, then four seconds. Only the failed call is repeated, so a tool that already ran in the run does not run again, as it does when the whole run is retried. The caller passes its runtime's sleep.
 - `Cost` prices cache reads at a tenth of the input price and writes at a quarter more, and `Cost::cache_rates(read, write)` changes both.
+
+### Changed
+
+- `Agent` allows ten model calls per run by default, up from five. A task that looks five things up spent all five on tool calls and ended `MaxTurns` with an empty answer.
 
 ### Fixed
 

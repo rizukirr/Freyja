@@ -198,7 +198,7 @@ impl Agent {
             tools: Vec::new(),
             definitions: Vec::new(),
             template: GenerateRequest::new(),
-            max_turns: 5,
+            max_turns: 10,
             guard: None,
             hooks: Vec::new(),
             system: None,
@@ -312,7 +312,13 @@ impl Agent {
         self
     }
 
-    /// Sets how many requests one run may make before giving up.
+    /// Sets how many requests one run may make before giving up. Ten by
+    /// default.
+    ///
+    /// A run that reaches the limit is still an `Ok`, with
+    /// [`crate::StopReason::MaxTurns`] and whatever answer it had, often
+    /// none, so check [`crate::Run::stop`] before trusting
+    /// [`crate::Run::answer`].
     pub fn max_turns(mut self, turns: usize) -> Self {
         self.max_turns = turns;
         self
@@ -526,7 +532,7 @@ mod tests {
 
     #[test]
     fn defaults_to_a_bounded_loop() {
-        assert_eq!(Agent::new(client()).max_turns, 5);
+        assert_eq!(Agent::new(client()).max_turns, 10);
     }
 
     #[test]
