@@ -7,7 +7,7 @@ Notable changes per release. Freyja is pre-1.0, so a minor version may break.
 ### Added
 
 - `VectorStore::delete` and `Index::delete`, which delete every text whose metadata matches a filter such as `{"source": "a.md"}` and return how many they deleted. `InMemoryVectors` and `PgVectorStore` implement it. A custom store that does not returns an error, so it keeps compiling.
-- `Recall::new(model, index)`, a `Model` that searches an index with the newest user message and adds the nearest facts to that message, marked as data rather than instructions. `top` and `min_score` choose how many are kept. Build one per user for memory that lasts across conversations.
+- `Recall::new(model, index)`, a `Model` that searches an index with the newest user message and adds the nearest facts to that message, marked as data rather than instructions. `top` and `min_score` choose how many are kept. Build one per user, customer or project for memory that lasts across conversations.
 
 ## 0.7.3 - 2026-12-03
 
