@@ -118,6 +118,7 @@ pub use client::batch::{Batch, BatchCounts, BatchOutcome, BatchRequest, BatchRes
 pub use client::error;
 pub use client::fallback::Fallback;
 pub use client::provider::{Model, ModelFuture};
+pub use client::recall::Recall;
 pub use client::retry::Retry;
 pub use dialect::Dialect;
 pub use endpoint::{Auth, EndpointConfig, EndpointPreset, TokenLimitField};

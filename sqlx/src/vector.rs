@@ -1,6 +1,7 @@
 //! Vectors for a `freyja::Index`, kept in Postgres with pgvector.
 
 use freyja::{Document, Hit, StorageFuture, VectorStore};
+use serde_json::Value;
 use sqlx::{AssertSqlSafe, PgPool};
 
 /// The vectors of a [`freyja::Index`], kept in Postgres with the pgvector
@@ -184,6 +185,28 @@ impl VectorStore for PgVectorStore {
                     .fetch_one(&self.pool)
                     .await?;
             Ok(usize::try_from(count)?)
+        })
+    }
+
+    fn delete<'a>(&'a self, filter: &'a Value) -> StorageFuture<'a, usize> {
+        Box::pin(async move {
+            let keys = match filter.as_object() {
+                Some(keys) if !keys.is_empty() => keys,
+                _ => return Err("a delete filter is an object with at least one key".into()),
+            };
+            // One statement, so a delete is whole or not at all. Each key
+            // and each value is a bound parameter, the value as JSON text.
+            let mut sql = String::from("DELETE FROM freyja_vectors WHERE collection = $1");
+            for at in 0..keys.len() {
+                let key = 2 + 2 * at;
+                sql.push_str(&format!(" AND metadata -> ${key} = ${}::jsonb", key + 1));
+            }
+            let mut query = sqlx::query(sqlx::AssertSqlSafe(sql)).bind(&self.collection);
+            for (key, value) in keys {
+                query = query.bind(key).bind(value.to_string());
+            }
+            let done = query.execute(&self.pool).await?;
+            Ok(usize::try_from(done.rows_affected()).unwrap_or(usize::MAX))
         })
     }
 }

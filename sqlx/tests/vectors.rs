@@ -146,3 +146,43 @@ async fn conversation_migrate_is_safe_to_run_at_once() {
         run.unwrap().unwrap();
     }
 }
+
+#[tokio::test]
+async fn delete_matches_metadata_within_one_collection() {
+    let Some(pool) = pool().await else { return };
+    let run = run_id();
+    let mine = PgVectorStore::new(pool.clone(), format!("{run}-delete-mine"));
+    let other = PgVectorStore::new(pool.clone(), format!("{run}-delete-other"));
+    let entries = || {
+        vec![
+            (
+                Document::new("one").metadata(serde_json::json!({"source": "a"})),
+                vec![1.0, 0.0, 0.0],
+            ),
+            (
+                Document::new("two").metadata(serde_json::json!({"source": "a", "page": 2})),
+                vec![0.0, 1.0, 0.0],
+            ),
+            (
+                Document::new("three").metadata(serde_json::json!({"source": "b"})),
+                vec![0.0, 0.0, 1.0],
+            ),
+        ]
+    };
+    mine.insert(entries()).await.unwrap();
+    other.insert(entries()).await.unwrap();
+
+    let deleted = mine
+        .delete(&serde_json::json!({"source": "a", "page": 2}))
+        .await
+        .unwrap();
+    assert_eq!(deleted, 1);
+    let deleted = mine
+        .delete(&serde_json::json!({"source": "a"}))
+        .await
+        .unwrap();
+    assert_eq!(deleted, 1);
+    assert_eq!(mine.len().await.unwrap(), 1);
+    assert_eq!(other.len().await.unwrap(), 3);
+    assert!(mine.delete(&serde_json::json!({})).await.is_err());
+}

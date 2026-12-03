@@ -241,6 +241,14 @@ impl Index {
         self.store.search(vector, k).await.map_err(store_error)
     }
 
+    /// Deletes every text whose metadata matches `filter`, the way
+    /// [`VectorStore::delete`] describes, and returns how many it deleted.
+    /// The store must support deleting: [`InMemoryVectors`] and
+    /// `freyja_sqlx::PgVectorStore` do.
+    pub async fn delete(&self, filter: &Value) -> Result<usize, Error> {
+        self.store.delete(filter).await.map_err(store_error)
+    }
+
     /// How many texts it holds.
     pub async fn len(&self) -> Result<usize, Error> {
         self.store.len().await.map_err(store_error)
@@ -310,5 +318,27 @@ fn store_error(error: StorageError) -> Error {
     Error::InvalidRequest {
         endpoint: "vector store".into(),
         message: format!("vector store failed: {error}"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::HashEmbedder;
+    use serde_json::json;
+
+    #[tokio::test]
+    async fn delete_removes_the_matching_texts() {
+        let index = Index::new(HashEmbedder, "hash");
+        index
+            .add([
+                Document::new("the cat sat").metadata(json!({"source": "a"})),
+                Document::new("stock prices fell").metadata(json!({"source": "b"})),
+            ])
+            .await
+            .unwrap();
+        assert_eq!(index.delete(&json!({"source": "a"})).await.unwrap(), 1);
+        let hits = index.search("the cat sat", 5).await.unwrap();
+        assert!(hits.iter().all(|hit| hit.text != "the cat sat"));
     }
 }
