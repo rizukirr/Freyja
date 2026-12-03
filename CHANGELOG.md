@@ -2,7 +2,9 @@
 
 Notable changes per release. Freyja is pre-1.0, so a minor version may break.
 
-## Unreleased
+## 0.7.2 - 2026-12-03
+
+`JsonlStorage::open(path)?` compiles in a function returning `Box<dyn Error>` or `anyhow::Error`.
 
 ### Changed
 
