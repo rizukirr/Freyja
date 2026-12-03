@@ -7,6 +7,7 @@ Notable changes per release. Freyja is pre-1.0, so a minor version may break.
 ### Added
 
 - `Fallback::new(primary, backup)`, a `Model` that sends a call to `backup` when `primary` fails with a rate limit, a server error, a dropped connection, an unreachable endpoint or a spent quota. Other errors, such as a bad request, are returned from `primary`. Wrap each side in `Retry` to give the primary its tries first, and nest a `Fallback` for a chain of three. Since the same request goes to both, each client names its own model with `default_model`.
+- Batches on OpenAI and Anthropic, answered within 24 hours at half price: `Client::submit_batch` sends `BatchRequest`s, `Client::batch` reports a `Batch` with its `BatchStatus` and `BatchCounts`, `Client::batch_results` returns a `BatchResult` per request with an outcome of `Succeeded`, `Failed`, `Cancelled` or `Expired`, and `Client::cancel_batch` stops one. Gemini returns `UnsupportedCapability`, since its batches take a format the Interactions API dialect does not speak.
 
 ## 0.7.2 - 2026-12-03
 
