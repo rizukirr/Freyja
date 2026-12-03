@@ -6,7 +6,7 @@ Notable changes per release. Freyja is pre-1.0, so a minor version may break.
 
 ### Added
 
-- `Fallback::new(primary, backup)`, a `Model` that sends a call to `backup` when `primary` fails with a rate limit, a server error, a dropped connection or a spent quota. Other errors, such as a bad request, are returned from `primary`. Wrap each side in `Retry` to give the primary its tries first, and nest a `Fallback` for a chain of three. Since the same request goes to both, each client names its own model with `default_model`.
+- `Fallback::new(primary, backup)`, a `Model` that sends a call to `backup` when `primary` fails with a rate limit, a server error, a dropped connection, an unreachable endpoint or a spent quota. Other errors, such as a bad request, are returned from `primary`. Wrap each side in `Retry` to give the primary its tries first, and nest a `Fallback` for a chain of three. Since the same request goes to both, each client names its own model with `default_model`.
 
 ## 0.7.2 - 2026-12-03
 

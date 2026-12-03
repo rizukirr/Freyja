@@ -8,8 +8,9 @@ use crate::{Error, EventStream, GenerateResponse};
 /// another model could get past.
 ///
 /// That is a failure [`Error::is_retryable`] names, such as a rate limit, a
-/// `503` or a dropped connection, and also [`Error::QuotaExceeded`], which
-/// waiting does not cure but another account does. Any other error, such as
+/// `503` or a dropped connection, and two that waiting does not cure but
+/// another endpoint does: [`Error::QuotaExceeded`], and an
+/// [`Error::Http`] whose endpoint could not be reached. Any other error, such as
 /// a bad request, is the caller's to fix and is returned from `primary` as
 /// it is. When `backup` fails too, its error is returned.
 ///
@@ -50,7 +51,15 @@ impl<A: Model, B: Model> Fallback<A, B> {
 
 /// Whether another model could succeed where this error's model failed.
 fn falls_over(error: &Error) -> bool {
-    error.is_retryable() || matches!(error, Error::QuotaExceeded { .. })
+    error.is_retryable()
+        || matches!(
+            error,
+            Error::QuotaExceeded { .. }
+                | Error::Http {
+                    kind: crate::client::error::TransportError::Connect,
+                    ..
+                }
+        )
 }
 
 impl<A: Model, B: Model> Model for Fallback<A, B> {
@@ -121,6 +130,22 @@ mod tests {
         let mut stream = model.stream(&request()).await.unwrap();
         while stream.next().await.unwrap().is_some() {}
         let response = stream.into_response().unwrap();
+        assert_eq!(response.output_text(), "hi");
+    }
+
+    #[tokio::test]
+    async fn an_unreachable_primary_falls_over() {
+        let unreachable = Error::Http {
+            endpoint: "primary".into(),
+            kind: crate::client::error::TransportError::Connect,
+            message: "connection refused".into(),
+        };
+        assert!(!unreachable.is_retryable());
+        let model = Fallback::new(
+            ScriptedModel::new().error(unreachable),
+            ScriptedModel::new().text("hi"),
+        );
+        let response = model.generate(&request()).await.unwrap();
         assert_eq!(response.output_text(), "hi");
     }
 
