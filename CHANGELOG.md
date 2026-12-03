@@ -2,6 +2,12 @@
 
 Notable changes per release. Freyja is pre-1.0, so a minor version may break.
 
+## Unreleased
+
+### Changed
+
+- `JsonlStorage::open` returns a `std::io::Error`, with `InvalidData` for a corrupt line or a newer file format. Its `Box<dyn Error + Send + Sync>` could not pass through `?` in a function returning `Box<dyn Error>` or `freyja::Error`, so the usual `JsonlStorage::open(path)?` did not compile in most code. Code that names the old error type, or returns `freyja::Error` from the same function, needs its error type changed.
+
 ## 0.7.1 - 2026-12-03
 
 The model can read files and listen to audio, Anthropic caches prompts so a conversation pays about a tenth for its history, and `Retry` repeats a failed call without repeating the run. Nothing breaks code written for 0.7.0.

@@ -204,13 +204,15 @@ async fn a_summary_covering_more_than_the_file_holds_is_dropped() {
 fn a_file_it_cannot_read_is_refused() {
     let newer = path("newer");
     std::fs::write(&newer, "{\"header\":{\"version\":2}}\n").expect("write");
-    assert!(JsonlStorage::open(&newer).is_err());
+    let error = JsonlStorage::open(&newer).err().expect("newer format");
+    assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
 
     // A bad line with a newline after it is not a torn tail, so it is
     // corruption rather than something to cut off quietly.
     let corrupt = path("corrupt");
     std::fs::write(&corrupt, "{\"header\":{\"version\":1}}\nnot json\n").expect("write");
-    assert!(JsonlStorage::open(&corrupt).is_err());
+    let error = JsonlStorage::open(&corrupt).err().expect("corrupt line");
+    assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
 }
 
 #[cfg(unix)]
