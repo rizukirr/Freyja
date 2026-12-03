@@ -2,7 +2,9 @@
 
 Notable changes per release. Freyja is pre-1.0, so a minor version may break.
 
-## Unreleased
+## 0.7.1 - 2026-12-03
+
+The model can read files and listen to audio, Anthropic caches prompts so a conversation pays about a tenth for its history, and `Retry` repeats a failed call without repeating the run. Nothing breaks code written for 0.7.0.
 
 ### Added
 
