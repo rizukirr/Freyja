@@ -1,6 +1,7 @@
 //! The public client API.
 
 pub mod error;
+pub(crate) mod fallback;
 pub(crate) mod provider;
 pub(crate) mod retry;
 
