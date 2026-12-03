@@ -4,6 +4,7 @@ pub(crate) mod batch;
 pub mod error;
 pub(crate) mod fallback;
 pub(crate) mod provider;
+pub(crate) mod recall;
 pub(crate) mod retry;
 
 use crate::dialect::{Dialect, WireDialect};
