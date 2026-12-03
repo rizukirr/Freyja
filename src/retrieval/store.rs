@@ -2,6 +2,7 @@
 
 use super::{Document, Hit};
 use crate::{StorageFuture, cosine_similarity};
+use serde_json::Value;
 use std::sync::{Arc, RwLock};
 
 /// Keeps texts with their vectors and finds the ones nearest a query vector.
@@ -32,6 +33,29 @@ pub trait VectorStore: Send + Sync {
     fn is_empty(&self) -> StorageFuture<'_, bool> {
         Box::pin(async move { Ok(self.len().await? == 0) })
     }
+
+    /// Deletes every text whose metadata holds, for each top-level key of
+    /// `filter`, an equal value, and returns how many it deleted. So
+    /// `{"source": "a.md"}` deletes every chunk of `a.md`, and a second key
+    /// narrows it further. A `filter` that is not an object with at least one
+    /// key is an error and deletes nothing.
+    ///
+    /// The default refuses: a store that keeps the default cannot delete.
+    fn delete<'a>(&'a self, filter: &'a Value) -> StorageFuture<'a, usize> {
+        let _ = filter;
+        Box::pin(async { Err("this vector store cannot delete".into()) })
+    }
+}
+
+/// The keys of a delete filter, or the error a store returns for a filter
+/// that is not an object with at least one key.
+pub(crate) fn filter_keys(
+    filter: &Value,
+) -> Result<&serde_json::Map<String, Value>, crate::StorageError> {
+    match filter.as_object() {
+        Some(keys) if !keys.is_empty() => Ok(keys),
+        _ => Err("a delete filter is an object with at least one key".into()),
+    }
 }
 
 impl<T: VectorStore + ?Sized> VectorStore for Arc<T> {
@@ -49,6 +73,10 @@ impl<T: VectorStore + ?Sized> VectorStore for Arc<T> {
 
     fn is_empty(&self) -> StorageFuture<'_, bool> {
         (**self).is_empty()
+    }
+
+    fn delete<'a>(&'a self, filter: &'a Value) -> StorageFuture<'a, usize> {
+        (**self).delete(filter)
     }
 }
 
@@ -109,5 +137,89 @@ impl VectorStore for InMemoryVectors {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .len();
         Box::pin(async move { Ok(len) })
+    }
+
+    fn delete<'a>(&'a self, filter: &'a Value) -> StorageFuture<'a, usize> {
+        let deleted = filter_keys(filter).map(|keys| {
+            let mut entries = self
+                .entries
+                .write()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let before = entries.len();
+            entries.retain(|(document, _)| {
+                !keys
+                    .iter()
+                    .all(|(key, value)| document.metadata.get(key) == Some(value))
+            });
+            before - entries.len()
+        });
+        Box::pin(async move { deleted })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    async fn three() -> InMemoryVectors {
+        let store = InMemoryVectors::new();
+        let documents = [
+            json!({"source": "a"}),
+            json!({"source": "a", "page": 2}),
+            json!({"source": "b"}),
+        ];
+        let entries = documents
+            .into_iter()
+            .enumerate()
+            .map(|(i, metadata)| {
+                (
+                    Document::new(format!("t{i}")).metadata(metadata),
+                    vec![1.0, 0.0],
+                )
+            })
+            .collect();
+        store.insert(entries).await.unwrap();
+        store
+    }
+
+    #[tokio::test]
+    async fn delete_by_one_key() {
+        let store = three().await;
+        assert_eq!(store.delete(&json!({"source": "a"})).await.unwrap(), 2);
+        assert_eq!(store.len().await.unwrap(), 1);
+    }
+
+    #[tokio::test]
+    async fn delete_by_two_keys() {
+        let store = three().await;
+        let filter = json!({"source": "a", "page": 2});
+        assert_eq!(store.delete(&filter).await.unwrap(), 1);
+        assert_eq!(store.len().await.unwrap(), 2);
+    }
+
+    #[tokio::test]
+    async fn an_empty_or_non_object_filter_is_refused() {
+        let store = three().await;
+        assert!(store.delete(&json!({})).await.is_err());
+        assert!(store.delete(&json!("x")).await.is_err());
+        assert_eq!(store.len().await.unwrap(), 3);
+    }
+
+    #[tokio::test]
+    async fn the_default_refuses() {
+        struct Bare;
+        impl VectorStore for Bare {
+            fn insert(&self, _: Vec<(Document, Vec<f32>)>) -> StorageFuture<'_, ()> {
+                Box::pin(async { Ok(()) })
+            }
+            fn search<'a>(&'a self, _: &'a [f32], _: usize) -> StorageFuture<'a, Vec<Hit>> {
+                Box::pin(async { Ok(Vec::new()) })
+            }
+            fn len(&self) -> StorageFuture<'_, usize> {
+                Box::pin(async { Ok(0) })
+            }
+        }
+        assert!(Bare.delete(&json!({"source": "a"})).await.is_err());
     }
 }
