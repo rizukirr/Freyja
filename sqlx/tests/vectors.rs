@@ -186,3 +186,48 @@ async fn delete_matches_metadata_within_one_collection() {
     assert_eq!(other.len().await.unwrap(), 3);
     assert!(mine.delete(&serde_json::json!({})).await.is_err());
 }
+
+#[tokio::test]
+async fn search_filtered_matches_metadata_within_one_collection() {
+    use serde_json::json;
+    let Some(pool) = pool().await else { return };
+    let run = run_id();
+    let mine = PgVectorStore::new(pool.clone(), format!("{run}-filter-mine"));
+    let other = PgVectorStore::new(pool.clone(), format!("{run}-filter-other"));
+    let entry = |text: &str, user: &str, vector: Vec<f32>| {
+        (Document::new(text).metadata(json!({"user": user})), vector)
+    };
+    mine.insert(vec![
+        entry("bo near", "bo", vec![1.0, 0.0, 0.0]),
+        entry("ana far", "ana", vec![0.0, 1.0, 0.0]),
+        entry("ana near", "ana", vec![1.0, 0.1, 0.0]),
+    ])
+    .await
+    .unwrap();
+    other
+        .insert(vec![entry("ana elsewhere", "ana", vec![1.0, 0.0, 0.0])])
+        .await
+        .unwrap();
+
+    let ana = json!({"user": "ana"});
+    let hits = mine
+        .search_filtered(&[1.0, 0.0, 0.0], 1, &ana)
+        .await
+        .unwrap();
+    assert_eq!(hits.len(), 1);
+    assert_eq!(hits[0].text, "ana near");
+    assert_eq!(hits[0].metadata, ana);
+
+    let hits = mine
+        .search_filtered(&[1.0, 0.0, 0.0], 10, &ana)
+        .await
+        .unwrap();
+    let texts: Vec<&str> = hits.iter().map(|hit| hit.text.as_str()).collect();
+    assert_eq!(texts, ["ana near", "ana far"]);
+
+    assert!(
+        mine.search_filtered(&[1.0, 0.0, 0.0], 1, &json!({}))
+            .await
+            .is_err()
+    );
+}

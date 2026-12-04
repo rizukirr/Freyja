@@ -121,6 +121,27 @@ fn literal(vector: &[f32]) -> String {
     format!("[{}]", numbers.join(","))
 }
 
+/// The keys of a filter, or the error for one that is not an object with at
+/// least one key.
+fn filter_keys(filter: &Value) -> Result<&serde_json::Map<String, Value>, freyja::StorageError> {
+    match filter.as_object() {
+        Some(keys) if !keys.is_empty() => Ok(keys),
+        _ => Err("a filter is an object with at least one key".into()),
+    }
+}
+
+/// One ` AND metadata -> $key = $value::jsonb` per key of a filter, its
+/// parameters numbered from `first`. Each key and each value is bound, the
+/// value as JSON text, so nothing from the filter reaches the SQL itself.
+fn metadata_conditions(keys: &serde_json::Map<String, Value>, first: usize) -> String {
+    (0..keys.len())
+        .map(|at| {
+            let key = first + 2 * at;
+            format!(" AND metadata -> ${key} = ${}::jsonb", key + 1)
+        })
+        .collect()
+}
+
 impl VectorStore for PgVectorStore {
     fn insert(&self, entries: Vec<(Document, Vec<f32>)>) -> StorageFuture<'_, ()> {
         Box::pin(async move {
@@ -190,23 +211,57 @@ impl VectorStore for PgVectorStore {
 
     fn delete<'a>(&'a self, filter: &'a Value) -> StorageFuture<'a, usize> {
         Box::pin(async move {
-            let keys = match filter.as_object() {
-                Some(keys) if !keys.is_empty() => keys,
-                _ => return Err("a delete filter is an object with at least one key".into()),
-            };
-            // One statement, so a delete is whole or not at all. Each key
-            // and each value is a bound parameter, the value as JSON text.
-            let mut sql = String::from("DELETE FROM freyja_vectors WHERE collection = $1");
-            for at in 0..keys.len() {
-                let key = 2 + 2 * at;
-                sql.push_str(&format!(" AND metadata -> ${key} = ${}::jsonb", key + 1));
-            }
-            let mut query = sqlx::query(sqlx::AssertSqlSafe(sql)).bind(&self.collection);
+            let keys = filter_keys(filter)?;
+            // One statement, so a delete is whole or not at all.
+            let sql = format!(
+                "DELETE FROM freyja_vectors WHERE collection = $1{}",
+                metadata_conditions(keys, 2)
+            );
+            let mut query = sqlx::query(AssertSqlSafe(sql)).bind(&self.collection);
             for (key, value) in keys {
                 query = query.bind(key).bind(value.to_string());
             }
             let done = query.execute(&self.pool).await?;
             Ok(usize::try_from(done.rows_affected()).unwrap_or(usize::MAX))
+        })
+    }
+
+    /// Filtered the way [`VectorStore::search_filtered`] describes. The HNSW
+    /// index keeps scanning until it finds `k` matching rows, up to
+    /// pgvector's `hnsw.max_scan_tuples`, 20,000 by default, so a filter
+    /// matching very few of many rows can return fewer than `k`.
+    fn search_filtered<'a>(
+        &'a self,
+        vector: &'a [f32],
+        k: usize,
+        filter: &'a Value,
+    ) -> StorageFuture<'a, Vec<Hit>> {
+        Box::pin(async move {
+            let keys = filter_keys(filter)?;
+            let sql = format!(
+                "SELECT text, metadata::text, (1 - (embedding <=> $2::vector))::real \
+                 FROM freyja_vectors WHERE collection = $1{} \
+                 ORDER BY embedding <=> $2::vector LIMIT $3",
+                metadata_conditions(keys, 4)
+            );
+            let mut tx = self.pool.begin().await?;
+            sqlx::query("SET LOCAL hnsw.iterative_scan = strict_order")
+                .execute(&mut *tx)
+                .await?;
+            let mut query = sqlx::query_as::<_, (String, String, f32)>(AssertSqlSafe(sql))
+                .bind(&self.collection)
+                .bind(literal(vector))
+                .bind(i64::try_from(k).unwrap_or(i64::MAX));
+            for (key, value) in keys {
+                query = query.bind(key).bind(value.to_string());
+            }
+            let rows = query.fetch_all(&mut *tx).await?;
+            tx.commit().await?;
+            rows.into_iter()
+                .map(|(text, metadata, score)| {
+                    Ok(Hit::new(text, score).metadata(serde_json::from_str(&metadata)?))
+                })
+                .collect()
         })
     }
 }
