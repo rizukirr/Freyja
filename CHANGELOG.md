@@ -2,7 +2,9 @@
 
 Notable changes per release. Freyja is pre-1.0, so a minor version may break.
 
-## Unreleased
+## 0.7.5 - 2026-12-04
+
+Filtered search: an index or an agent's search tool can stay inside the texts that belong to one user, source or project.
 
 ### Added
 

@@ -436,7 +436,7 @@ dependencies = [
 
 [[package]]
 name = "freyja"
-version = "0.7.4"
+version = "0.7.5"
 dependencies = [
  "base64 0.23.1",
  "freyja-macros",
@@ -451,7 +451,7 @@ dependencies = [
 
 [[package]]
 name = "freyja-macros"
-version = "0.7.4"
+version = "0.7.5"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -460,7 +460,7 @@ dependencies = [
 
 [[package]]
 name = "freyja-mcp"
-version = "0.7.4"
+version = "0.7.5"
 dependencies = [
  "freyja",
  "rmcp",
@@ -472,7 +472,7 @@ dependencies = [
 
 [[package]]
 name = "freyja-sqlx"
-version = "0.7.4"
+version = "0.7.5"
 dependencies = [
  "freyja",
  "serde_json",
