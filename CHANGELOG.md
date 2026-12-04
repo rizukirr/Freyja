@@ -2,6 +2,17 @@
 
 Notable changes per release. Freyja is pre-1.0, so a minor version may break.
 
+## Unreleased
+
+### Added
+
+- `VectorStore::search_filtered` and `Index::search_filtered`, which search only the texts whose metadata matches a filter such as `{"user": "ana"}`, matched the way `delete` matches. `InMemoryVectors` and `PgVectorStore` implement it. A custom store that does not returns an error, so it keeps compiling.
+- `IndexTool::filter`, so the search tool an agent calls stays inside the matching texts. The model cannot see or change the filter.
+
+### Changed
+
+- A filter that is not an object with at least one key now fails with "a filter is an object with at least one key", from `delete` and `search_filtered` alike.
+
 ## 0.7.4 - 2026-12-03
 
 Long-term memory: facts kept in an index reach every request, and can be deleted by metadata.

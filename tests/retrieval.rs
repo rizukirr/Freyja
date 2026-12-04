@@ -239,3 +239,26 @@ async fn metadata_comes_back_with_its_hit_and_reaches_the_model() {
         "1. Refunds are paid within five days\n   page: 4\n   source: handbook.md"
     );
 }
+
+#[tokio::test]
+async fn a_filtered_tool_searches_only_matching_texts() {
+    use freyja::Document;
+    use serde_json::json;
+
+    let index = Index::new(freyja::testing::HashEmbedder, "hash");
+    index
+        .add([
+            Document::new("Ana's refund is approved").metadata(json!({"user": "ana"})),
+            Document::new("Bo's refund is approved").metadata(json!({"user": "bo"})),
+        ])
+        .await
+        .unwrap();
+
+    let tool = index
+        .into_tool("search_notes", "searches the notes", 5)
+        .filter(json!({"user": "bo"}));
+    let output = freyja::Tool::call(&tool, r#"{"query":"refund"}"#, &Context::new())
+        .await
+        .unwrap();
+    assert_eq!(output, "1. Bo's refund is approved\n   user: bo");
+}

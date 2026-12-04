@@ -13,6 +13,7 @@ pub struct IndexTool {
     name: String,
     description: String,
     k: usize,
+    filter: Option<serde_json::Value>,
 }
 
 impl IndexTool {
@@ -22,7 +23,17 @@ impl IndexTool {
             name,
             description,
             k,
+            filter: None,
         }
+    }
+
+    /// Searches only the texts whose metadata matches `filter`, the way
+    /// [`Index::search_filtered`] does. The model cannot see or change the
+    /// filter, so `json!({"user": user_id})` keeps an agent inside one
+    /// user's documents.
+    pub fn filter(mut self, filter: serde_json::Value) -> Self {
+        self.filter = Some(filter);
+        self
     }
 }
 
@@ -62,7 +73,11 @@ impl Tool for IndexTool {
                 Ok(parsed) => parsed.query,
                 Err(error) => return (Err(ToolError::Arguments(error)), None),
             };
-            let (hits, usage) = match self.index.search_metered(&query, self.k).await {
+            let (hits, usage) = match self
+                .index
+                .search_metered(&query, self.k, self.filter.as_ref())
+                .await
+            {
                 Ok(found) => found,
                 Err(error) => {
                     return (

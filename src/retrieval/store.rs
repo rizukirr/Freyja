@@ -48,17 +48,39 @@ pub trait VectorStore: Send + Sync {
         let _ = filter;
         Box::pin(async { Err("this vector store cannot delete".into()) })
     }
+
+    /// Like [`VectorStore::search`], over only the texts whose metadata
+    /// matches `filter` the way [`VectorStore::delete`] describes. So
+    /// `{"user": "ana"}` returns the `k` nearest of Ana's texts, and fewer
+    /// only when she has fewer.
+    ///
+    /// The default refuses: a store that keeps the default cannot filter.
+    fn search_filtered<'a>(
+        &'a self,
+        vector: &'a [f32],
+        k: usize,
+        filter: &'a Value,
+    ) -> StorageFuture<'a, Vec<Hit>> {
+        let _ = (vector, k, filter);
+        Box::pin(async { Err("this vector store cannot filter a search".into()) })
+    }
 }
 
-/// The keys of a delete filter, or the error a store returns for a filter
-/// that is not an object with at least one key.
+/// The keys of a filter, or the error a store returns for a filter that is
+/// not an object with at least one key.
 pub(crate) fn filter_keys(
     filter: &Value,
 ) -> Result<&serde_json::Map<String, Value>, crate::StorageError> {
     match filter.as_object() {
         Some(keys) if !keys.is_empty() => Ok(keys),
-        _ => Err("a delete filter is an object with at least one key".into()),
+        _ => Err("a filter is an object with at least one key".into()),
     }
+}
+
+/// Whether `metadata` holds an equal value for every key of a filter.
+fn matches(metadata: &Value, keys: &serde_json::Map<String, Value>) -> bool {
+    keys.iter()
+        .all(|(key, value)| metadata.get(key) == Some(value))
 }
 
 impl<T: VectorStore + ?Sized> VectorStore for Arc<T> {
@@ -81,6 +103,15 @@ impl<T: VectorStore + ?Sized> VectorStore for Arc<T> {
     fn delete<'a>(&'a self, filter: &'a Value) -> StorageFuture<'a, usize> {
         (**self).delete(filter)
     }
+
+    fn search_filtered<'a>(
+        &'a self,
+        vector: &'a [f32],
+        k: usize,
+        filter: &'a Value,
+    ) -> StorageFuture<'a, Vec<Hit>> {
+        (**self).search_filtered(vector, k, filter)
+    }
 }
 
 /// Vectors kept in memory, compared with every text on each search.
@@ -101,13 +132,20 @@ impl InMemoryVectors {
         Self::default()
     }
 
-    fn hits(&self, vector: &[f32], k: usize) -> Vec<Hit> {
+    /// The `k` nearest texts, of only those matching `keys` when given.
+    fn hits(
+        &self,
+        vector: &[f32],
+        k: usize,
+        keys: Option<&serde_json::Map<String, Value>>,
+    ) -> Vec<Hit> {
         let entries = self
             .entries
             .read()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         let mut hits: Vec<Hit> = entries
             .iter()
+            .filter(|(document, _)| keys.is_none_or(|keys| matches(&document.metadata, keys)))
             .map(|(document, stored)| {
                 Hit::new(document.text.clone(), cosine_similarity(vector, stored))
                     .metadata(document.metadata.clone())
@@ -129,8 +167,18 @@ impl VectorStore for InMemoryVectors {
     }
 
     fn search<'a>(&'a self, vector: &'a [f32], k: usize) -> StorageFuture<'a, Vec<Hit>> {
-        let hits = self.hits(vector, k);
+        let hits = self.hits(vector, k, None);
         Box::pin(async move { Ok(hits) })
+    }
+
+    fn search_filtered<'a>(
+        &'a self,
+        vector: &'a [f32],
+        k: usize,
+        filter: &'a Value,
+    ) -> StorageFuture<'a, Vec<Hit>> {
+        let hits = filter_keys(filter).map(|keys| self.hits(vector, k, Some(keys)));
+        Box::pin(async move { hits })
     }
 
     fn len(&self) -> StorageFuture<'_, usize> {
@@ -149,11 +197,7 @@ impl VectorStore for InMemoryVectors {
                 .write()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
             let before = entries.len();
-            entries.retain(|(document, _)| {
-                !keys
-                    .iter()
-                    .all(|(key, value)| document.metadata.get(key) == Some(value))
-            });
+            entries.retain(|(document, _)| !matches(&document.metadata, keys));
             before - entries.len()
         });
         Box::pin(async move { deleted })
@@ -210,6 +254,71 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn search_filtered_keeps_only_matching_texts() {
+        let store = three().await;
+        let hits = store
+            .search_filtered(&[1.0, 0.0], 10, &json!({"source": "a"}))
+            .await
+            .unwrap();
+        let texts: Vec<&str> = hits.iter().map(|hit| hit.text.as_str()).collect();
+        assert_eq!(texts.len(), 2);
+        assert!(texts.contains(&"t0") && texts.contains(&"t1"));
+
+        let narrowed = json!({"source": "a", "page": 2});
+        let hits = store
+            .search_filtered(&[1.0, 0.0], 10, &narrowed)
+            .await
+            .unwrap();
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].text, "t1");
+    }
+
+    #[tokio::test]
+    async fn search_filtered_returns_the_nearest_matches_first() {
+        let store = InMemoryVectors::new();
+        store
+            .insert(vec![
+                (
+                    Document::new("near, other").metadata(json!({"user": "bo"})),
+                    vec![1.0, 0.0],
+                ),
+                (
+                    Document::new("far").metadata(json!({"user": "ana"})),
+                    vec![0.0, 1.0],
+                ),
+                (
+                    Document::new("near").metadata(json!({"user": "ana"})),
+                    vec![1.0, 0.1],
+                ),
+            ])
+            .await
+            .unwrap();
+        let hits = store
+            .search_filtered(&[1.0, 0.0], 1, &json!({"user": "ana"}))
+            .await
+            .unwrap();
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].text, "near");
+    }
+
+    #[tokio::test]
+    async fn search_filtered_refuses_an_empty_or_non_object_filter() {
+        let store = three().await;
+        assert!(
+            store
+                .search_filtered(&[1.0, 0.0], 3, &json!({}))
+                .await
+                .is_err()
+        );
+        assert!(
+            store
+                .search_filtered(&[1.0, 0.0], 3, &json!(1))
+                .await
+                .is_err()
+        );
+    }
+
+    #[tokio::test]
     async fn the_default_refuses() {
         struct Bare;
         impl VectorStore for Bare {
@@ -224,5 +333,7 @@ mod tests {
             }
         }
         assert!(Bare.delete(&json!({"source": "a"})).await.is_err());
+        let filter = json!({"source": "a"});
+        assert!(Bare.search_filtered(&[1.0], 1, &filter).await.is_err());
     }
 }

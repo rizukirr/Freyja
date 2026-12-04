@@ -229,7 +229,21 @@ impl Index {
 
     /// The `k` texts closest in meaning to `query`, closest first.
     pub async fn search(&self, query: &str, k: usize) -> Result<Vec<Hit>, Error> {
-        Ok(self.search_metered(query, k).await?.0)
+        Ok(self.search_metered(query, k, None).await?.0)
+    }
+
+    /// The `k` texts closest in meaning to `query`, of only those whose
+    /// metadata matches `filter`, closest first. A filter matches the way
+    /// [`VectorStore::delete`] describes, so `{"user": "ana"}` searches only
+    /// Ana's texts. The store must support filtering: [`InMemoryVectors`]
+    /// and `freyja_sqlx::PgVectorStore` do.
+    pub async fn search_filtered(
+        &self,
+        query: &str,
+        k: usize,
+        filter: &Value,
+    ) -> Result<Vec<Hit>, Error> {
+        Ok(self.search_metered(query, k, Some(filter)).await?.0)
     }
 
     /// The `k` texts closest to `vector`, closest first, for a query embedded
@@ -284,14 +298,20 @@ impl Index {
         &self,
         query: &str,
         k: usize,
+        filter: Option<&Value>,
     ) -> Result<(Vec<Hit>, Option<Usage>), Error> {
         if k == 0 {
             return Ok((Vec::new(), None));
         }
         let embeddings = self.embed(vec![query.to_string()]).await?;
-        let hits = match embeddings.vectors.first() {
-            Some(vector) => self.search_vector(vector, k).await?,
-            None => Vec::new(),
+        let hits = match (embeddings.vectors.first(), filter) {
+            (Some(vector), None) => self.search_vector(vector, k).await?,
+            (Some(vector), Some(filter)) => self
+                .store
+                .search_filtered(vector, k, filter)
+                .await
+                .map_err(store_error)?,
+            (None, _) => Vec::new(),
         };
         Ok((hits, embeddings.usage))
     }
@@ -340,5 +360,23 @@ mod tests {
         assert_eq!(index.delete(&json!({"source": "a"})).await.unwrap(), 1);
         let hits = index.search("the cat sat", 5).await.unwrap();
         assert!(hits.iter().all(|hit| hit.text != "the cat sat"));
+    }
+
+    #[tokio::test]
+    async fn search_filtered_searches_only_matching_texts() {
+        let index = Index::new(HashEmbedder, "test");
+        index
+            .add([
+                Document::new("refunds take five days").metadata(json!({"user": "ana"})),
+                Document::new("refunds take five days").metadata(json!({"user": "bo"})),
+            ])
+            .await
+            .unwrap();
+        let hits = index
+            .search_filtered("refunds", 5, &json!({"user": "bo"}))
+            .await
+            .unwrap();
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].metadata, json!({"user": "bo"}));
     }
 }
