@@ -2,6 +2,12 @@
 
 Notable changes per release. Freyja is pre-1.0, so a minor version may break.
 
+## Unreleased
+
+### Security
+
+- `freyja`, `freyja-sqlx` and `freyja-mcp` now need `serde_json` 1.0.157 or later, which fixes RUSTSEC-2026-0649 and RUSTSEC-2026-0650.
+
 ## 0.7.5 - 2026-12-04
 
 Filtered search: an index or an agent's search tool can stay inside the texts that belong to one user, source or project.

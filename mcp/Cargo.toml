@@ -22,7 +22,7 @@ http = ["rmcp/transport-streamable-http-client-reqwest", "rmcp/reqwest"]
 [dependencies]
 freyja = { version = "0.7.5", path = ".." }
 rmcp = { version = "3.12.0", default-features = false, features = ["client"] }
-serde_json = "1.0.151"
+serde_json = "1.0.157"
 tokio = { version = "1", features = ["process"] }
 
 [dev-dependencies]
