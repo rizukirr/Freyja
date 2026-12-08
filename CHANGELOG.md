@@ -2,7 +2,9 @@
 
 Notable changes per release. Freyja is pre-1.0, so a minor version may break.
 
-## Unreleased
+## 0.7.6 - 2026-12-08
+
+A security update: `serde_json` 1.0.157 or later, for two advisories against earlier versions.
 
 ### Security
 
