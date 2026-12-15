@@ -2,6 +2,12 @@
 
 Notable changes per release. Freyja is pre-1.0, so a minor version may break.
 
+## Unreleased
+
+### Added
+
+- `freyja_sqlx::SqliteVectorStore`, with the `sqlite` feature, keeps an index's vectors in a SQLite database, so search needs no server and no extension. It implements `search`, `search_filtered` and `delete`, and scans the whole collection on each search, which suits up to tens of thousands of texts.
+
 ## 0.7.6 - 2026-12-08
 
 A security update: `serde_json` 1.0.157 or later, for two advisories against earlier versions.

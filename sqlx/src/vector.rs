@@ -1,5 +1,6 @@
 //! Vectors for a `freyja::Index`, kept in Postgres with pgvector.
 
+use crate::filter_keys;
 use freyja::{Document, Hit, StorageFuture, VectorStore};
 use serde_json::Value;
 use sqlx::{AssertSqlSafe, PgPool};
@@ -119,15 +120,6 @@ impl PgVectorStore {
 fn literal(vector: &[f32]) -> String {
     let numbers: Vec<String> = vector.iter().map(f32::to_string).collect();
     format!("[{}]", numbers.join(","))
-}
-
-/// The keys of a filter, or the error for one that is not an object with at
-/// least one key.
-fn filter_keys(filter: &Value) -> Result<&serde_json::Map<String, Value>, freyja::StorageError> {
-    match filter.as_object() {
-        Some(keys) if !keys.is_empty() => Ok(keys),
-        _ => Err("a filter is an object with at least one key".into()),
-    }
 }
 
 /// One ` AND metadata -> $key = $value::jsonb` per key of a filter, its
