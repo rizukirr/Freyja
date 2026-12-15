@@ -6,10 +6,10 @@ edition = "2024"
 # sqlx 0.9 needs 1.94. freyja itself stays at its own, lower floor.
 rust-version = "1.94"
 license = "MIT"
-description = "Postgres, MySQL and SQLite storage for freyja conversations, through sqlx"
+description = "Postgres, MySQL and SQLite storage for freyja conversations and search indexes, through sqlx"
 repository = "https://github.com/rizukirr/Freyja"
 documentation = "https://docs.rs/freyja-sqlx"
-keywords = ["llm", "ai", "agent", "postgres", "pgvector"]
+keywords = ["llm", "ai", "agent", "sqlite", "pgvector"]
 categories = ["database", "asynchronous"]
 
 # No database and no runtime is chosen here. Pick the database with a feature,

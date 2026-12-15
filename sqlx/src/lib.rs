@@ -1,10 +1,10 @@
-//! Postgres, MySQL and SQLite storage for [freyja] conversations, and
-//! pgvector storage for its search index, through [sqlx].
+//! Postgres, MySQL and SQLite storage for [freyja] conversations, and SQLite
+//! or pgvector storage for its search index, through [sqlx].
 //!
 //! Enable the database you use with the `postgres`, `mysql` or `sqlite`
-//! feature, and `pgvector` for [`PgVectorStore`]. This crate picks no async
-//! runtime: your own `sqlx` dependency does, with a feature such as
-//! `runtime-tokio`.
+//! feature. `sqlite` also brings `SqliteVectorStore`, and `pgvector` brings
+//! `PgVectorStore`. This crate picks no async runtime: your own `sqlx`
+//! dependency does, with a feature such as `runtime-tokio`.
 //!
 //! ```no_run
 //! # #[cfg(feature = "postgres")]
@@ -35,10 +35,26 @@
 
 #![deny(missing_docs)]
 
+#[cfg(feature = "sqlite")]
+mod sqlite_vector;
+#[cfg(feature = "sqlite")]
+pub use sqlite_vector::SqliteVectorStore;
 #[cfg(feature = "pgvector")]
 mod vector;
 #[cfg(feature = "pgvector")]
 pub use vector::PgVectorStore;
+
+/// The keys of a filter, or the error for one that is not an object with at
+/// least one key.
+#[cfg(any(feature = "pgvector", feature = "sqlite"))]
+fn filter_keys(
+    filter: &serde_json::Value,
+) -> Result<&serde_json::Map<String, serde_json::Value>, freyja::StorageError> {
+    match filter.as_object() {
+        Some(keys) if !keys.is_empty() => Ok(keys),
+        _ => Err("a filter is an object with at least one key".into()),
+    }
+}
 
 /// The sqlx this crate is built against. A pool from another major version
 /// is a different type, so build yours from this one or keep the versions
