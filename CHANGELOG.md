@@ -2,7 +2,7 @@
 
 Notable changes per release. Freyja is pre-1.0, so a minor version may break.
 
-## Unreleased
+## 0.9.0 - 2026-12-16
 
 Hybrid search: an `Index` searches by meaning and by words together, so an exact code or name that meaning misses is still found.
 
