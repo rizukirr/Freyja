@@ -11,6 +11,7 @@ Notable changes per release. Freyja is pre-1.0, so a minor version may break.
 
 ### Fixed
 
+- On OpenAI's Responses API, a response that asks for a function call now has status `RequiresAction`, streamed or not, as on every other dialect. The API reports it as `completed`, and Freyja passed that through as `Completed`.
 - On Anthropic, a response schema or a strict tool's schema no longer fails for keywords its structured outputs reject, such as the `minimum: 0` and `format: "uint32"` a derived schema puts on a `u32`. Each is taken out and added to the field's description, as Anthropic's SDKs do.
 
 ## 0.7.7 - 2026-12-16
