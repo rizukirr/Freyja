@@ -14,6 +14,7 @@ pub struct IndexTool {
     description: String,
     k: usize,
     filter: Option<serde_json::Value>,
+    hybrid: bool,
 }
 
 impl IndexTool {
@@ -24,6 +25,7 @@ impl IndexTool {
             description,
             k,
             filter: None,
+            hybrid: false,
         }
     }
 
@@ -33,6 +35,14 @@ impl IndexTool {
     /// user's documents.
     pub fn filter(mut self, filter: serde_json::Value) -> Self {
         self.filter = Some(filter);
+        self
+    }
+
+    /// Searches by meaning and by words together, the way
+    /// [`Index::search_hybrid`] does, so the model finds a text by an exact
+    /// name or code as well as by what it means.
+    pub fn hybrid(mut self) -> Self {
+        self.hybrid = true;
         self
     }
 }
@@ -73,11 +83,15 @@ impl Tool for IndexTool {
                 Ok(parsed) => parsed.query,
                 Err(error) => return (Err(ToolError::Arguments(error)), None),
             };
-            let (hits, usage) = match self
-                .index
-                .search_metered(&query, self.k, self.filter.as_ref())
-                .await
-            {
+            let filter = self.filter.as_ref();
+            let found = if self.hybrid {
+                self.index
+                    .search_hybrid_metered(&query, self.k, filter)
+                    .await
+            } else {
+                self.index.search_metered(&query, self.k, filter).await
+            };
+            let (hits, usage) = match found {
                 Ok(found) => found,
                 Err(error) => {
                     return (

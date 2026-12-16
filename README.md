@@ -86,7 +86,7 @@ async fn main() -> Result<(), freyja::Error> {
 | Conversations | In-memory, file, Postgres, MySQL or SQLite storage, windows and summaries that keep long chats within the context |
 | Multi-agent | One agent as another's tool, and teams that hand a conversation to each other |
 | Control | Token budgets, dollar cost limits and a stop signal, each shared by every agent in a request |
-| Retrieval | Embeddings on OpenAI and Gemini, and an index an agent can search by meaning, in memory, in SQLite or in Postgres with pgvector, filtered by metadata |
+| Retrieval | Embeddings on OpenAI and Gemini, and an index an agent can search by meaning and by words together, in memory, in SQLite or in Postgres with pgvector, filtered by metadata |
 | Output | Streaming on every provider, and structured output parsed into your own types |
 | Testing | A scripted model, record and replay of real runs, and `tracing` spans |
 

@@ -231,3 +231,39 @@ async fn search_filtered_matches_metadata_within_one_collection() {
             .is_err()
     );
 }
+
+#[tokio::test]
+async fn keeps_the_keyword_rules() {
+    let Some(pool) = pool().await else { return };
+    let run = run_id();
+    let next = AtomicUsize::new(0);
+    freyja::testing::keyword_search_conformance(|| {
+        let id = next.fetch_add(1, Ordering::Relaxed);
+        PgVectorStore::new(pool.clone(), format!("{run}-words-{id}"))
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_keyword_search_uses_the_word_index() {
+    let Some(pool) = pool().await else { return };
+    // With sequential scans off and no other index on the words, a plan
+    // naming the index proves a search on them can use it.
+    let mut tx = pool.begin().await.unwrap();
+    sqlx::query("SET LOCAL enable_seqscan = off")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let plan: Vec<String> = sqlx::query_scalar(
+        "EXPLAIN SELECT id FROM freyja_vectors, to_tsquery('simple', 'refund') q \
+         WHERE words @@ q",
+    )
+    .fetch_all(&mut *tx)
+    .await
+    .unwrap();
+    assert!(
+        plan.iter()
+            .any(|line| line.contains("freyja_vectors_by_words")),
+        "{plan:#?}"
+    );
+}

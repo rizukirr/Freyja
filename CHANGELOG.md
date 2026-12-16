@@ -2,6 +2,18 @@
 
 Notable changes per release. Freyja is pre-1.0, so a minor version may break.
 
+## Unreleased
+
+Hybrid search: an `Index` searches by meaning and by words together, so an exact code or name that meaning misses is still found.
+
+### Added
+
+- `Index::search_hybrid` and `Index::search_hybrid_filtered` run a search by meaning and a search by words, the second while the query is embedded, and merge them by reciprocal rank fusion. `IndexTool::hybrid` gives an agent the same search.
+- `VectorStore::search_text`, a keyword search with an optional filter. Its default refuses, so a store of your own keeps compiling. `freyja::testing::keyword_search_conformance` checks an implementation, and `freyja::keywords` splits text into the words it matches.
+- `InMemoryVectors` ranks words by BM25, over a word index built by the first keyword search and kept up to date after. Over 50,000 texts a search takes under 2 ms.
+- `SqliteVectorStore` searches words through an FTS5 index. `migrate` creates it, fills it from the texts already stored, and keeps it in sync with triggers.
+- `PgVectorStore` searches words through a GIN index on a stored `tsvector` column in the `simple` configuration. `migrate` adds the column, which rewrites an existing table once.
+
 ## 0.8.1 - 2026-12-16
 
 Faster vector search and a smaller in-memory store, and `InMemoryVectors::quantized` for a store a third the size.

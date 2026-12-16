@@ -1,5 +1,6 @@
 //! Where an `Index` keeps its vectors, and the store that keeps them in memory.
 
+use super::keyword::Postings;
 use super::{Document, Hit};
 use crate::{StorageFuture, cosine_similarity};
 use serde_json::Value;
@@ -64,6 +65,29 @@ pub trait VectorStore: Send + Sync {
         let _ = (vector, k, filter);
         Box::pin(async { Err("this vector store cannot filter a search".into()) })
     }
+
+    /// The `k` texts that best match the words of `query`, best first, of
+    /// only those whose metadata matches `filter` when there is one, the way
+    /// [`VectorStore::delete`] describes.
+    ///
+    /// A text matches when it holds any word of the query, as
+    /// [`crate::keywords`] splits them, ignoring case. A score is the store's
+    /// own keyword score, higher for a better match, and is not comparable
+    /// with a cosine similarity or with another store's score. A query with
+    /// no words finds nothing. [`crate::Index::search_hybrid`] merges this
+    /// with [`VectorStore::search`].
+    ///
+    /// The default refuses: a store that keeps the default cannot search by
+    /// keyword.
+    fn search_text<'a>(
+        &'a self,
+        query: &'a str,
+        k: usize,
+        filter: Option<&'a Value>,
+    ) -> StorageFuture<'a, Vec<Hit>> {
+        let _ = (query, k, filter);
+        Box::pin(async { Err("this vector store cannot search by keyword".into()) })
+    }
 }
 
 /// The keys of a filter, or the error a store returns for a filter that is
@@ -122,6 +146,15 @@ impl<T: VectorStore + ?Sized> VectorStore for Arc<T> {
     ) -> StorageFuture<'a, Vec<Hit>> {
         (**self).search_filtered(vector, k, filter)
     }
+
+    fn search_text<'a>(
+        &'a self,
+        query: &'a str,
+        k: usize,
+        filter: Option<&'a Value>,
+    ) -> StorageFuture<'a, Vec<Hit>> {
+        (**self).search_text(query, k, filter)
+    }
 }
 
 /// Vectors kept in memory, compared with every text on each search.
@@ -137,8 +170,15 @@ pub struct InMemoryVectors {
     quantized: bool,
 }
 
-/// Each kept document with its vector.
-type Entries = Vec<Entry>;
+/// Each kept document with its vector, and the words of each once a
+/// keyword search has asked for them.
+#[derive(Debug, Default)]
+struct Entries {
+    entries: Vec<Entry>,
+    /// Built by the first keyword search and kept up to date after, so a
+    /// store never searched by keyword spends nothing on it.
+    postings: Option<Postings>,
+}
 
 /// A document as the store keeps it, trimmed to its length.
 #[derive(Debug)]
@@ -299,10 +339,11 @@ impl InMemoryVectors {
         k: usize,
         keys: Option<&serde_json::Map<String, Value>>,
     ) -> Vec<Hit> {
-        let entries = self
+        let held = self
             .entries
             .read()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let entries = &held.entries;
         let query_norm = vector.iter().map(|x| x * x).sum::<f32>().sqrt();
         // Scores and positions only, so a search copies the text and
         // metadata of the `k` it returns and of no other entry.
@@ -313,26 +354,83 @@ impl InMemoryVectors {
             .map(|(at, entry)| (entry.vector.similarity(vector, query_norm), at))
             .collect();
         nearest_first(&mut scored, k);
-        scored
-            .into_iter()
-            .map(|(score, at)| {
-                let entry = &entries[at];
-                Hit::new(entry.text.to_string(), score).metadata(entry.metadata.to_value())
-            })
-            .collect()
+        hits_at(entries, scored)
     }
+
+    /// The `k` texts that best match the words of `query`, of only those
+    /// matching `keys` when given.
+    fn keyword_hits(
+        &self,
+        query: &str,
+        k: usize,
+        keys: Option<&serde_json::Map<String, Value>>,
+    ) -> Vec<Hit> {
+        let read = || {
+            self.entries
+                .read()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+        };
+        let mut held = read();
+        if held.postings.is_none() {
+            drop(held);
+            let mut building = self
+                .entries
+                .write()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            // Another search may have built it while this one waited.
+            if building.postings.is_none() {
+                let mut postings = Postings::default();
+                for entry in &building.entries {
+                    postings.add(&entry.text);
+                }
+                building.postings = Some(postings);
+            }
+            drop(building);
+            held = read();
+        }
+        let Entries { entries, postings } = &*held;
+        // A delete between the two locks drops it again, and then this
+        // search finds nothing rather than waiting on another rebuild.
+        let Some(postings) = postings else {
+            return Vec::new();
+        };
+        let mut scored: Vec<(f32, usize)> = postings
+            .score(query)
+            .into_iter()
+            .filter(|&(_, at)| keys.is_none_or(|keys| entries[at].metadata.matches(keys)))
+            .collect();
+        nearest_first(&mut scored, k);
+        hits_at(entries, scored)
+    }
+}
+
+/// The hits at the positions of `scored`, in its order.
+fn hits_at(entries: &[Entry], scored: Vec<(f32, usize)>) -> Vec<Hit> {
+    scored
+        .into_iter()
+        .map(|(score, at)| {
+            let entry = &entries[at];
+            Hit::new(entry.text.to_string(), score).metadata(entry.metadata.to_value())
+        })
+        .collect()
 }
 
 impl VectorStore for InMemoryVectors {
     fn insert(&self, entries: Vec<(Document, Vec<f32>)>) -> StorageFuture<'_, ()> {
-        self.entries
+        let mut held = self
+            .entries
             .write()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .extend(entries.into_iter().map(|(document, vector)| Entry {
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        for (document, vector) in entries {
+            if let Some(postings) = &mut held.postings {
+                postings.add(&document.text);
+            }
+            held.entries.push(Entry {
                 text: document.text.into_boxed_str(),
                 metadata: Metadata::new(document.metadata),
                 vector: Stored::new(vector, self.quantized),
-            }));
+            });
+        }
         Box::pin(async { Ok(()) })
     }
 
@@ -356,21 +454,40 @@ impl VectorStore for InMemoryVectors {
             .entries
             .read()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .entries
             .len();
         Box::pin(async move { Ok(len) })
     }
 
     fn delete<'a>(&'a self, filter: &'a Value) -> StorageFuture<'a, usize> {
         let deleted = filter_keys(filter).map(|keys| {
-            let mut entries = self
+            let mut held = self
                 .entries
                 .write()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
-            let before = entries.len();
-            entries.retain(|entry| !entry.metadata.matches(keys));
-            before - entries.len()
+            let before = held.entries.len();
+            held.entries.retain(|entry| !entry.metadata.matches(keys));
+            let deleted = before - held.entries.len();
+            if deleted > 0 {
+                // Positions moved, so the next keyword search rebuilds it.
+                held.postings = None;
+            }
+            deleted
         });
         Box::pin(async move { deleted })
+    }
+
+    fn search_text<'a>(
+        &'a self,
+        query: &'a str,
+        k: usize,
+        filter: Option<&'a Value>,
+    ) -> StorageFuture<'a, Vec<Hit>> {
+        let hits = match filter {
+            None => Ok(self.keyword_hits(query, k, None)),
+            Some(filter) => filter_keys(filter).map(|keys| self.keyword_hits(query, k, Some(keys))),
+        };
+        Box::pin(async move { hits })
     }
 }
 
@@ -487,6 +604,40 @@ mod tests {
             .unwrap();
         assert_eq!(hits.len(), 1);
         assert_eq!(hits[0].text, "near");
+    }
+
+    #[tokio::test]
+    async fn keeps_the_keyword_rules() {
+        crate::testing::keyword_search_conformance(InMemoryVectors::new).await;
+    }
+
+    #[tokio::test]
+    async fn a_delete_moves_keyword_search_with_it() {
+        let store = InMemoryVectors::new();
+        let entry = |text: &str, source: &str| {
+            (
+                Document::new(text).metadata(json!({"source": source})),
+                vec![1.0, 0.0],
+            )
+        };
+        store
+            .insert(vec![
+                entry("alpha one", "a"),
+                entry("beta two", "b"),
+                entry("alpha three", "c"),
+            ])
+            .await
+            .unwrap();
+        assert_eq!(store.search_text("alpha", 5, None).await.unwrap().len(), 2);
+        store.delete(&json!({"source": "a"})).await.unwrap();
+        // Positions shifted, so a stale index would point at the wrong text.
+        let found = store.search_text("alpha", 5, None).await.unwrap();
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].text, "alpha three");
+        assert_eq!(
+            store.search_text("beta", 5, None).await.unwrap()[0].text,
+            "beta two"
+        );
     }
 
     #[tokio::test]

@@ -227,3 +227,87 @@ async fn equal_scores_come_back_in_insertion_order() {
     let expected: Vec<String> = (0..50).map(|i| format!("same {i}")).collect();
     assert_eq!(texts, expected);
 }
+
+#[tokio::test]
+async fn keeps_the_keyword_rules() {
+    let db = Db::new("keywords");
+    let pool = db.open().await;
+    let mut collection = 0;
+    freyja::testing::keyword_search_conformance(|| {
+        collection += 1;
+        SqliteVectorStore::new(pool.clone(), format!("c{collection}"))
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn migrate_indexes_texts_stored_before_it_and_runs_twice() {
+    let db = Db::new("fts-upgrade");
+    let pool = db.open().await;
+    // A database made before the full-text index existed.
+    sqlx::query("DROP TABLE freyja_vectors_text")
+        .execute(&pool)
+        .await
+        .unwrap();
+    for trigger in ["insert", "delete", "update"] {
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "DROP TRIGGER freyja_vectors_text_{trigger}"
+        )))
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+    let store = SqliteVectorStore::new(pool.clone(), "docs");
+    store
+        .insert(vec![(
+            Document::new("Error E1042 means the disk is full"),
+            vec![1.0, 0.0, 0.0],
+        )])
+        .await
+        .unwrap();
+
+    SqliteVectorStore::migrate(&pool).await.unwrap();
+    SqliteVectorStore::migrate(&pool).await.unwrap();
+    let found = store.search_text("e1042", 5, None).await.unwrap();
+    assert_eq!(
+        found.len(),
+        1,
+        "a text stored before the index must be found once"
+    );
+
+    store.clear().await.unwrap();
+    assert!(
+        store
+            .search_text("e1042", 5, None)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[tokio::test]
+async fn a_filtered_keyword_search_reads_past_the_first_page() {
+    let db = Db::new("fts-pages");
+    let store = SqliteVectorStore::new(db.open().await, "docs");
+    // More matching texts than a page, with the only one Ana may see last.
+    let mut entries: Vec<(Document, Vec<f32>)> = (0..1500)
+        .map(|i| {
+            (
+                Document::new(format!("refund refund {i}"))
+                    .metadata(serde_json::json!({"user": "bo"})),
+                vec![1.0, 0.0, 0.0],
+            )
+        })
+        .collect();
+    entries.push((
+        Document::new("a long text that mentions a refund once among many other words")
+            .metadata(serde_json::json!({"user": "ana"})),
+        vec![1.0, 0.0, 0.0],
+    ));
+    store.insert(entries).await.unwrap();
+    let found = store
+        .search_text("refund", 5, Some(&serde_json::json!({"user": "ana"})))
+        .await
+        .unwrap();
+    assert_eq!(found.len(), 1);
+}
