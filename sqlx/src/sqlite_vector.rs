@@ -3,7 +3,8 @@
 use crate::filter_keys;
 use freyja::{Document, Hit, StorageFuture, VectorStore, cosine_similarity};
 use serde_json::{Map, Value};
-use sqlx::SqlitePool;
+use sqlx::{AssertSqlSafe, Row, SqlitePool};
+use std::collections::HashMap;
 
 /// Rows read per query while a search scans a collection, so memory stays
 /// bounded by a page and `k`, not by the size of the collection.
@@ -97,39 +98,62 @@ impl SqliteVectorStore {
         keys: Option<&Map<String, Value>>,
     ) -> Result<Vec<Hit>, freyja::StorageError> {
         // vibekit: scans the whole collection, an ANN index such as sqlite-vec if one grows past tens of thousands.
-        let mut best: Vec<(f32, String, Value)> = Vec::new();
-        // One transaction, so every page reads the same snapshot.
+        // The scan reads ids and vectors, and metadata only to match a
+        // filter. Texts are read for the `k` kept, once the scan is done.
+        let scan = if keys.is_some() {
+            "SELECT id, embedding, metadata FROM freyja_vectors \
+             WHERE collection = ?1 AND id > ?2 ORDER BY id LIMIT ?3"
+        } else {
+            "SELECT id, embedding FROM freyja_vectors \
+             WHERE collection = ?1 AND id > ?2 ORDER BY id LIMIT ?3"
+        };
+        let mut best: Vec<(f32, i64)> = Vec::new();
+        let mut stored: Vec<f32> = Vec::new();
+        // One transaction, so every page and the final read see one snapshot.
         let mut tx = self.pool.begin().await?;
         let mut after = 0i64;
         loop {
-            let rows: Vec<(i64, String, String, Vec<u8>)> = sqlx::query_as(
-                "SELECT id, text, metadata, embedding FROM freyja_vectors \
-                 WHERE collection = ?1 AND id > ?2 ORDER BY id LIMIT ?3",
-            )
-            .bind(&self.collection)
-            .bind(after)
-            .bind(PAGE)
-            .fetch_all(&mut *tx)
-            .await?;
+            let rows = sqlx::query(scan)
+                .bind(&self.collection)
+                .bind(after)
+                .bind(PAGE)
+                .fetch_all(&mut *tx)
+                .await?;
             let Some(last) = rows.last() else { break };
-            after = last.0;
-            for (_, text, metadata, embedding) in rows {
-                let metadata: Value = serde_json::from_str(&metadata)?;
-                if keys.is_some_and(|keys| !matches(&metadata, keys)) {
-                    continue;
+            after = last.try_get(0)?;
+            for row in &rows {
+                if let Some(keys) = keys {
+                    let metadata: Value = serde_json::from_str(row.try_get::<&str, _>(2)?)?;
+                    if !matches(&metadata, keys) {
+                        continue;
+                    }
                 }
-                let score = cosine_similarity(vector, &decode(&embedding));
-                best.push((score, text, metadata));
+                decode_into(row.try_get::<&[u8], _>(1)?, &mut stored);
+                best.push((cosine_similarity(vector, &stored), row.try_get(0)?));
             }
-            // Stable, so equal scores keep the order they were inserted in.
-            best.sort_by(|a, b| b.0.total_cmp(&a.0));
-            best.truncate(k);
+            keep_nearest(&mut best, k);
+        }
+        let mut found: HashMap<i64, (String, String)> = HashMap::with_capacity(best.len());
+        // Within SQLite's limit on parameters in one statement.
+        for ids in best.chunks(500) {
+            let marks = vec!["?"; ids.len()].join(", ");
+            let sql =
+                format!("SELECT id, text, metadata FROM freyja_vectors WHERE id IN ({marks})");
+            let mut query = sqlx::query_as::<_, (i64, String, String)>(AssertSqlSafe(sql));
+            for (_, id) in ids {
+                query = query.bind(id);
+            }
+            for (id, text, metadata) in query.fetch_all(&mut *tx).await? {
+                found.insert(id, (text, metadata));
+            }
         }
         tx.commit().await?;
-        Ok(best
-            .into_iter()
-            .map(|(score, text, metadata)| Hit::new(text, score).metadata(metadata))
-            .collect())
+        best.into_iter()
+            .filter_map(|(score, id)| found.remove(&id).map(|row| (score, row)))
+            .map(|(score, (text, metadata))| {
+                Ok(Hit::new(text, score).metadata(serde_json::from_str(&metadata)?))
+            })
+            .collect()
     }
 }
 
@@ -141,10 +165,27 @@ fn encode(vector: &[f32]) -> Vec<u8> {
         .collect()
 }
 
-/// A vector back from the bytes [`encode`] stored.
-fn decode(bytes: &[u8]) -> Vec<f32> {
+/// A vector back from the bytes [`encode`] stored, into `into`, so a scan
+/// reuses one buffer for every row.
+fn decode_into(bytes: &[u8], into: &mut Vec<f32>) {
     let (chunks, _) = bytes.as_chunks::<4>();
-    chunks.iter().copied().map(f32::from_le_bytes).collect()
+    into.clear();
+    into.extend(chunks.iter().copied().map(f32::from_le_bytes));
+}
+
+/// Keeps the `k` highest scores, highest first. Equal scores keep the order
+/// they were inserted in, which the row id records.
+fn keep_nearest(scored: &mut Vec<(f32, i64)>, k: usize) {
+    let order = |a: &(f32, i64), b: &(f32, i64)| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1));
+    if k == 0 {
+        scored.clear();
+        return;
+    }
+    if scored.len() > k {
+        scored.select_nth_unstable_by(k - 1, order);
+        scored.truncate(k);
+    }
+    scored.sort_unstable_by(order);
 }
 
 /// Whether `metadata` holds an equal value for every key of a filter.

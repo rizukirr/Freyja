@@ -2,6 +2,14 @@
 
 Notable changes per release. Freyja is pre-1.0, so a minor version may break.
 
+## Unreleased
+
+### Changed
+
+- `InMemoryVectors` search copies the text and metadata of only the `k` hits it returns, and selects them without sorting every score. A search over 50,000 vectors of 384 numbers went from 314 ms to about 20 ms, and its peak memory from 44 MB to 1 MB.
+- `cosine_similarity` keeps eight running sums, so the compiler can use vector instructions.
+- `SqliteVectorStore` search reads only ids and vectors while it scans, plus metadata when a filter needs it, and reads the text of the `k` hits once the scan is done. A search over 20,000 vectors went from 543 ms to about 130 ms.
+
 ## 0.8.0 - 2026-12-16
 
 Typed answers: an agent or a request asks for a Rust type, derived with `ResponseFormat::of`, and reads it back with `Run::parse` or `generate_as`. A minor version, because a Responses API function call now reports `RequiresAction` instead of `Completed`.

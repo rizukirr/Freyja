@@ -85,8 +85,26 @@ pub fn cosine_similarity(a: &[f32], b: &[f32]) -> f32 {
     if a.len() != b.len() {
         return 0.0;
     }
-    let (mut dot, mut norm_a, mut norm_b) = (0.0f32, 0.0f32, 0.0f32);
-    for (x, y) in a.iter().zip(b) {
+    // Eight independent sums per total, so the compiler can keep them in
+    // vector registers. One running sum is a chain of dependent additions it
+    // must not reorder, and runs a lane at a time.
+    const LANES: usize = 8;
+    let (mut dot, mut norm_a, mut norm_b) = ([0.0f32; LANES], [0.0f32; LANES], [0.0f32; LANES]);
+    let (chunks_a, rest_a) = a.as_chunks::<LANES>();
+    let (chunks_b, rest_b) = b.as_chunks::<LANES>();
+    for (x, y) in chunks_a.iter().zip(chunks_b) {
+        for lane in 0..LANES {
+            dot[lane] += x[lane] * y[lane];
+            norm_a[lane] += x[lane] * x[lane];
+            norm_b[lane] += y[lane] * y[lane];
+        }
+    }
+    let (mut dot, mut norm_a, mut norm_b) = (
+        dot.iter().sum::<f32>(),
+        norm_a.iter().sum::<f32>(),
+        norm_b.iter().sum::<f32>(),
+    );
+    for (x, y) in rest_a.iter().zip(rest_b) {
         dot += x * y;
         norm_a += x * x;
         norm_b += y * y;

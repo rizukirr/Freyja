@@ -77,6 +77,22 @@ pub(crate) fn filter_keys(
     }
 }
 
+/// Keeps the `k` highest scores of `scored`, highest first. Equal scores keep
+/// the order they were inserted in, which `at` records.
+pub(crate) fn nearest_first(scored: &mut Vec<(f32, usize)>, k: usize) {
+    let order = |a: &(f32, usize), b: &(f32, usize)| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1));
+    if k == 0 {
+        scored.clear();
+        return;
+    }
+    if scored.len() > k {
+        // Partitions in linear time, so only the `k` kept are sorted.
+        scored.select_nth_unstable_by(k - 1, order);
+        scored.truncate(k);
+    }
+    scored.sort_unstable_by(order);
+}
+
 /// Whether `metadata` holds an equal value for every key of a filter.
 fn matches(metadata: &Value, keys: &serde_json::Map<String, Value>) -> bool {
     keys.iter()
@@ -143,17 +159,22 @@ impl InMemoryVectors {
             .entries
             .read()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let mut hits: Vec<Hit> = entries
+        // Scores and positions only, so a search copies the text and
+        // metadata of the `k` it returns and of no other entry.
+        let mut scored: Vec<(f32, usize)> = entries
             .iter()
-            .filter(|(document, _)| keys.is_none_or(|keys| matches(&document.metadata, keys)))
-            .map(|(document, stored)| {
-                Hit::new(document.text.clone(), cosine_similarity(vector, stored))
-                    .metadata(document.metadata.clone())
-            })
+            .enumerate()
+            .filter(|(_, (document, _))| keys.is_none_or(|keys| matches(&document.metadata, keys)))
+            .map(|(at, (_, stored))| (cosine_similarity(vector, stored), at))
             .collect();
-        hits.sort_by(|a, b| b.score.total_cmp(&a.score));
-        hits.truncate(k);
-        hits
+        nearest_first(&mut scored, k);
+        scored
+            .into_iter()
+            .map(|(score, at)| {
+                let document = &entries[at].0;
+                Hit::new(document.text.clone(), score).metadata(document.metadata.clone())
+            })
+            .collect()
     }
 }
 
@@ -206,6 +227,24 @@ impl VectorStore for InMemoryVectors {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn nearest_first_keeps_the_highest_and_breaks_ties_by_insertion() {
+        let scored = vec![(0.1, 0), (0.9, 1), (0.5, 2), (0.9, 3), (0.5, 4), (-1.0, 5)];
+        let kept = |k| {
+            let mut scored = scored.clone();
+            super::nearest_first(&mut scored, k);
+            scored.into_iter().map(|(_, at)| at).collect::<Vec<_>>()
+        };
+        assert_eq!(kept(3), [1, 3, 2]);
+        assert_eq!(kept(10), [1, 3, 2, 4, 0, 5]);
+        assert_eq!(kept(0), Vec::<usize>::new());
+
+        // Enough equal scores that an unstable sort would reorder them.
+        let mut tied: Vec<(f32, usize)> = (0..200).map(|at| (0.5, at)).collect();
+        super::nearest_first(&mut tied, 50);
+        assert!(tied.iter().map(|(_, at)| *at).eq(0..50));
+    }
     use super::*;
     use serde_json::json;
 
