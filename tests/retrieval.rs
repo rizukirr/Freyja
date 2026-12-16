@@ -262,3 +262,107 @@ async fn a_filtered_tool_searches_only_matching_texts() {
         .unwrap();
     assert_eq!(output, "1. Bo's refund is approved\n   user: bo");
 }
+
+/// Embeds every query as the same vector, so a search by meaning finds the
+/// texts stored nearest it whatever the query says.
+struct OneQuery;
+
+impl freyja::Embedder for OneQuery {
+    fn embed<'a>(&'a self, request: &'a freyja::EmbedRequest) -> freyja::EmbedFuture<'a> {
+        let vectors = request.inputs.iter().map(|_| vec![1.0, 0.0, 0.0]).collect();
+        Box::pin(async move { Ok(freyja::Embeddings::new(vectors, None)) })
+    }
+}
+
+async fn three_texts() -> Index {
+    let index = Index::new(OneQuery, "one");
+    index
+        .insert("Refunds take five days.", vec![1.0, 0.0, 0.0])
+        .await
+        .unwrap();
+    index
+        .insert("We ship to Canada.", vec![0.9, 0.1, 0.0])
+        .await
+        .unwrap();
+    index
+        .insert("Error E1042 means the disk is full.", vec![0.0, 1.0, 0.0])
+        .await
+        .unwrap();
+    index
+}
+
+#[tokio::test]
+async fn a_hybrid_search_finds_an_exact_code_meaning_misses() {
+    let index = three_texts().await;
+    let by_meaning = index.search("what is E1042?", 1).await.unwrap();
+    assert_eq!(by_meaning[0].text, "Refunds take five days.");
+
+    let hits = index.search_hybrid("what is E1042?", 1).await.unwrap();
+    assert_eq!(hits[0].text, "Error E1042 means the disk is full.");
+    // Third by meaning and first by words.
+    assert!((hits[0].score - (1.0 / 63.0 + 1.0 / 61.0)).abs() < 1e-6);
+}
+
+#[tokio::test]
+async fn a_hybrid_search_with_no_matching_word_ranks_by_meaning() {
+    let index = three_texts().await;
+    let hits = index
+        .search_hybrid("how long until money returns", 3)
+        .await
+        .unwrap();
+    let texts: Vec<&str> = hits.iter().map(|hit| hit.text.as_str()).collect();
+    assert_eq!(
+        texts,
+        [
+            "Refunds take five days.",
+            "We ship to Canada.",
+            "Error E1042 means the disk is full."
+        ]
+    );
+}
+
+#[tokio::test]
+async fn a_hybrid_search_filters_both_rankings() {
+    let index = Index::new(OneQuery, "one");
+    index
+        .insert(
+            freyja::Document::new("Error E1042 on Ana's disk")
+                .metadata(serde_json::json!({"user": "ana"})),
+            vec![0.0, 1.0, 0.0],
+        )
+        .await
+        .unwrap();
+    index
+        .insert(
+            freyja::Document::new("Bo's refund").metadata(serde_json::json!({"user": "bo"})),
+            vec![1.0, 0.0, 0.0],
+        )
+        .await
+        .unwrap();
+    let hits = index
+        .search_hybrid_filtered("E1042", 5, &serde_json::json!({"user": "ana"}))
+        .await
+        .unwrap();
+    assert_eq!(hits.len(), 1);
+    assert_eq!(hits[0].text, "Error E1042 on Ana's disk");
+}
+
+#[tokio::test]
+async fn a_hybrid_tool_finds_the_code() {
+    use freyja::Tool;
+    let tool = three_texts()
+        .await
+        .into_tool("search", "Searches", 1)
+        .hybrid();
+    let found = tool
+        .call(r#"{"query":"E1042"}"#, &Context::new())
+        .await
+        .unwrap();
+    assert!(found.contains("E1042"), "{found}");
+    let plain = three_texts().await.into_tool("search", "Searches", 1);
+    let found = plain
+        .call(r#"{"query":"E1042"}"#, &Context::new())
+        .await
+        .unwrap();
+    assert!(!found.contains("E1042"), "{found}");
+}

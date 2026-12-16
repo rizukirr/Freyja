@@ -10,7 +10,7 @@ mod scripted;
 pub(crate) mod fixtures;
 
 pub use cassette::Cassette;
-pub use conformance::{storage_conformance, vector_store_conformance};
+pub use conformance::{keyword_search_conformance, storage_conformance, vector_store_conformance};
 pub use embedder::HashEmbedder;
 pub use recorder::Recorder;
 pub use scripted::ScriptedModel;

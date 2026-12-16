@@ -134,7 +134,7 @@ pub use model::{
     ToolChoice, ToolDefinition, ToolError, ToolFuture, Usage, cosine_similarity, strict_schema,
 };
 pub use retrieval::{
-    Document, EmbedFuture, Embedder, Hit, InMemoryVectors, Index, IndexTool, VectorStore,
+    Document, EmbedFuture, Embedder, Hit, InMemoryVectors, Index, IndexTool, VectorStore, keywords,
 };
 pub use storage::{InMemoryStorage, JsonlStorage, Storage, StorageError, StorageFuture};
 pub use stream::{EventStream, StreamEvent};

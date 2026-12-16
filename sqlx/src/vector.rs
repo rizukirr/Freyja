@@ -13,6 +13,12 @@ use sqlx::{AssertSqlSafe, PgPool};
 /// given to `new`, and a collection must be searched with the model that
 /// filled it.
 ///
+/// A keyword search, and so `Index::search_hybrid`, goes through a GIN index
+/// on the words of each text, as Postgres's `simple` configuration splits
+/// them: lowercased, with no stemming, so `refunds` does not find `refund`.
+/// It ranks with `ts_rank`. Postgres keeps some forms whole, such as an
+/// email address or a URL, so a search for part of one does not find it.
+///
 /// ```no_run
 /// # async fn run(client: freyja::Client) -> Result<(), Box<dyn std::error::Error>> {
 /// use freyja::Index;
@@ -78,6 +84,15 @@ impl PgVectorStore {
             "CREATE INDEX IF NOT EXISTS freyja_vectors_by_embedding \
              ON freyja_vectors USING hnsw (embedding vector_cosine_ops)"
                 .to_string(),
+            // Stored, so a search neither parses a text again to filter it
+            // nor to rank it. Adding it to a table that has rows rewrites the
+            // table once.
+            "ALTER TABLE freyja_vectors ADD COLUMN IF NOT EXISTS words tsvector \
+             GENERATED ALWAYS AS (to_tsvector('simple', text)) STORED"
+                .to_string(),
+            "CREATE INDEX IF NOT EXISTS freyja_vectors_by_words \
+             ON freyja_vectors USING gin (words)"
+                .to_string(),
         ];
         let mut tx = pool.begin().await?;
         for statement in statements {
@@ -132,6 +147,20 @@ fn metadata_conditions(keys: &serde_json::Map<String, Value>, first: usize) -> S
             format!(" AND metadata -> ${key} = ${}::jsonb", key + 1)
         })
         .collect()
+}
+
+/// The words of `query` as a tsquery that matches a text holding any of
+/// them, or `None` when it has no words. Each word is quoted, and holds only
+/// letters and digits, so none of it reads as tsquery syntax.
+fn any_word(query: &str) -> Option<String> {
+    let words = freyja::keywords(query);
+    (!words.is_empty()).then(|| {
+        words
+            .iter()
+            .map(|word| format!("'{word}'"))
+            .collect::<Vec<_>>()
+            .join(" | ")
+    })
 }
 
 impl VectorStore for PgVectorStore {
@@ -250,6 +279,48 @@ impl VectorStore for PgVectorStore {
             let rows = query.fetch_all(&mut *tx).await?;
             tx.commit().await?;
             rows.into_iter()
+                .map(|(text, metadata, score)| {
+                    Ok(Hit::new(text, score).metadata(serde_json::from_str(&metadata)?))
+                })
+                .collect()
+        })
+    }
+
+    fn search_text<'a>(
+        &'a self,
+        query: &'a str,
+        k: usize,
+        filter: Option<&'a Value>,
+    ) -> StorageFuture<'a, Vec<Hit>> {
+        Box::pin(async move {
+            let keys = filter.map(filter_keys).transpose()?;
+            let Some(words) = any_word(query) else {
+                return Ok(Vec::new());
+            };
+            if k == 0 {
+                return Ok(Vec::new());
+            }
+            // Normalization 1 divides by the log of a text's length, so a
+            // long text does not win on length alone.
+            let sql = format!(
+                "SELECT text, metadata::text, ts_rank(words, q, 1)::real \
+                 FROM freyja_vectors, to_tsquery('simple', $2) q \
+                 WHERE collection = $1 AND words @@ q{} \
+                 ORDER BY 3 DESC, id LIMIT $3",
+                keys.map(|keys| metadata_conditions(keys, 4))
+                    .unwrap_or_default()
+            );
+            let mut query = sqlx::query_as::<_, (String, String, f32)>(AssertSqlSafe(sql))
+                .bind(&self.collection)
+                .bind(words)
+                .bind(i64::try_from(k).unwrap_or(i64::MAX));
+            for (key, value) in keys.into_iter().flatten() {
+                query = query.bind(key).bind(value.to_string());
+            }
+            query
+                .fetch_all(&self.pool)
+                .await?
+                .into_iter()
                 .map(|(text, metadata, score)| {
                     Ok(Hit::new(text, score).metadata(serde_json::from_str(&metadata)?))
                 })

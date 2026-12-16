@@ -221,3 +221,145 @@ pub async fn vector_store_conformance<S: VectorStore>(mut make: impl FnMut() -> 
         "each text must keep its own metadata, even when two texts are the same"
     );
 }
+
+/// Checks that a [`VectorStore`] searches by keyword the way
+/// [`VectorStore::search_text`] documents, for a store that implements it.
+///
+/// `make` returns a new, empty store each time it is called, holding vectors
+/// of 3 numbers, as for [`vector_store_conformance`]:
+///
+/// ```
+/// # async fn run() {
+/// freyja::testing::keyword_search_conformance(freyja::InMemoryVectors::new).await;
+/// # }
+/// ```
+///
+/// # Panics
+///
+/// On the first broken rule, with a message naming it.
+pub async fn keyword_search_conformance<S: VectorStore>(mut make: impl FnMut() -> S) {
+    let texts = |hits: &[crate::Hit]| {
+        let mut texts: Vec<String> = hits.iter().map(|hit| hit.text.clone()).collect();
+        texts.sort();
+        texts
+    };
+    let store = make();
+    assert!(
+        store
+            .search_text("refund", 5, None)
+            .await
+            .expect("search a new store by keyword")
+            .is_empty(),
+        "a new store must find nothing"
+    );
+
+    let error = json!({"source": "errors.md", "code": 1042});
+    store
+        .insert(vec![
+            (
+                crate::Document::new("The refund policy").metadata(json!({"source": "policy.md"})),
+                vec![1.0, 0.0, 0.0],
+            ),
+            (
+                crate::Document::new("Error E1042: the disk is full").metadata(error.clone()),
+                vec![0.0, 1.0, 0.0],
+            ),
+            (
+                crate::Document::new("Refund, refund, refund")
+                    .metadata(json!({"source": "faq.md"})),
+                vec![0.0, 0.0, 1.0],
+            ),
+        ])
+        .await
+        .expect("insert");
+
+    let found = store
+        .search_text("e1042", 5, None)
+        .await
+        .expect("search by keyword");
+    assert_eq!(
+        texts(&found),
+        ["Error E1042: the disk is full"],
+        "a word must find the texts holding it, and only those"
+    );
+    assert_eq!(
+        found[0].metadata, error,
+        "metadata must come back unchanged"
+    );
+
+    let found = store
+        .search_text("REFUND", 5, None)
+        .await
+        .expect("search by keyword");
+    assert_eq!(
+        texts(&found),
+        ["Refund, refund, refund", "The refund policy"],
+        "a word must match whatever its case"
+    );
+    assert!(
+        found.windows(2).all(|pair| pair[0].score >= pair[1].score),
+        "hits must come best first"
+    );
+
+    let found = store
+        .search_text("refund e1042", 5, None)
+        .await
+        .expect("search by keyword");
+    assert_eq!(
+        found.len(),
+        3,
+        "a text holding any word of the query must match"
+    );
+    assert_eq!(
+        store
+            .search_text("refund e1042", 1, None)
+            .await
+            .expect("search by keyword")
+            .len(),
+        1,
+        "a search must return at most k"
+    );
+    assert!(
+        store
+            .search_text("?!", 5, None)
+            .await
+            .expect("search with no words")
+            .is_empty(),
+        "a query with no words must find nothing"
+    );
+
+    let faq = json!({"source": "faq.md"});
+    let found = store
+        .search_text("refund", 5, Some(&faq))
+        .await
+        .expect("filtered keyword search");
+    assert_eq!(
+        texts(&found),
+        ["Refund, refund, refund"],
+        "a filter must keep only matching texts"
+    );
+    assert!(
+        store
+            .search_text("refund", 5, Some(&json!({})))
+            .await
+            .is_err(),
+        "an empty filter must be refused"
+    );
+
+    store
+        .insert(vec![(
+            crate::Document::new("A late refund"),
+            vec![1.0, 0.0, 0.0],
+        )])
+        .await
+        .expect("insert after a search");
+    assert_eq!(
+        store
+            .search_text("late", 5, None)
+            .await
+            .expect("search by keyword")
+            .len(),
+        1,
+        "a text inserted after a search must be found"
+    );
+}

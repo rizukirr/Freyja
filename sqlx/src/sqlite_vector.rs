@@ -24,6 +24,11 @@ const PAGE: i64 = 1000;
 /// Filters match the way `InMemoryVectors` matches, as JSON values, so `2`
 /// and `2.0` are different values.
 ///
+/// A keyword search, and so `Index::search_hybrid`, goes through SQLite's
+/// FTS5 full-text index, which `migrate` keeps beside the table. It ranks by
+/// BM25 over the words of every collection in the database, and finds a
+/// word in any case, as `freyja::keywords` splits them.
+///
 /// ```no_run
 /// # async fn run(client: freyja::Client) -> Result<(), Box<dyn std::error::Error>> {
 /// use freyja::Index;
@@ -61,8 +66,12 @@ impl SqliteVectorStore {
         &self.collection
     }
 
-    /// Creates the table and its index if they are missing. Safe to run on
-    /// every start.
+    /// Creates the table, its index and its full-text index if they are
+    /// missing. Safe to run on every start.
+    ///
+    /// The full-text index needs SQLite built with FTS5, as the SQLite sqlx
+    /// bundles is. A database made before it existed gains it here, filled
+    /// from the texts already stored.
     pub async fn migrate(pool: &SqlitePool) -> Result<(), sqlx::Error> {
         sqlx::query(
             "CREATE TABLE IF NOT EXISTS freyja_vectors (id INTEGER PRIMARY KEY AUTOINCREMENT, \
@@ -77,7 +86,105 @@ impl SqliteVectorStore {
         )
         .execute(pool)
         .await?;
+
+        let mut tx = pool.begin().await?;
+        let existed: Option<i64> = sqlx::query_scalar(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'freyja_vectors_text'",
+        )
+        .fetch_optional(&mut *tx)
+        .await?;
+        // An external-content index: it holds the words, and the text stays
+        // in freyja_vectors. Diacritics are kept, as freyja::keywords keeps
+        // them, so `cafe` does not find `café` in one store and not another.
+        let statements = [
+            "CREATE VIRTUAL TABLE IF NOT EXISTS freyja_vectors_text USING fts5(text, \
+             content = 'freyja_vectors', content_rowid = 'id', \
+             tokenize = 'unicode61 remove_diacritics 0')",
+            "CREATE TRIGGER IF NOT EXISTS freyja_vectors_text_insert \
+             AFTER INSERT ON freyja_vectors BEGIN \
+             INSERT INTO freyja_vectors_text (rowid, text) VALUES (new.id, new.text); END",
+            "CREATE TRIGGER IF NOT EXISTS freyja_vectors_text_delete \
+             AFTER DELETE ON freyja_vectors BEGIN \
+             INSERT INTO freyja_vectors_text (freyja_vectors_text, rowid, text) \
+             VALUES ('delete', old.id, old.text); END",
+            "CREATE TRIGGER IF NOT EXISTS freyja_vectors_text_update \
+             AFTER UPDATE OF text ON freyja_vectors BEGIN \
+             INSERT INTO freyja_vectors_text (freyja_vectors_text, rowid, text) \
+             VALUES ('delete', old.id, old.text); \
+             INSERT INTO freyja_vectors_text (rowid, text) VALUES (new.id, new.text); END",
+        ];
+        for statement in statements {
+            sqlx::query(statement).execute(&mut *tx).await?;
+        }
+        if existed.is_none() {
+            sqlx::query("INSERT INTO freyja_vectors_text (freyja_vectors_text) VALUES ('rebuild')")
+                .execute(&mut *tx)
+                .await?;
+        }
+        tx.commit().await?;
         Ok(())
+    }
+
+    /// The `k` texts of the collection that best match the words of
+    /// `query`, among those matching `keys` when there are any.
+    async fn best_matches(
+        &self,
+        query: &str,
+        k: usize,
+        keys: Option<&Map<String, Value>>,
+    ) -> Result<Vec<Hit>, freyja::StorageError> {
+        let words = freyja::keywords(query);
+        if words.is_empty() || k == 0 {
+            return Ok(Vec::new());
+        }
+        // Each word quoted, so FTS5 reads none of them as its own syntax,
+        // and joined by OR, so a text holding any of them matches.
+        let pattern = words
+            .iter()
+            .map(|word| format!("\"{word}\""))
+            .collect::<Vec<_>>()
+            .join(" OR ");
+        // Without a filter, SQLite returns the k best. With one, pages come
+        // best first until k of them match, inside one transaction.
+        let page = if keys.is_some() {
+            PAGE
+        } else {
+            i64::try_from(k).unwrap_or(i64::MAX)
+        };
+        let mut hits = Vec::new();
+        let mut tx = self.pool.begin().await?;
+        let mut offset = 0i64;
+        loop {
+            let rows: Vec<(String, String, f64)> = sqlx::query_as(
+                "SELECT v.text, v.metadata, -bm25(freyja_vectors_text) \
+                 FROM freyja_vectors_text JOIN freyja_vectors v ON v.id = freyja_vectors_text.rowid \
+                 WHERE freyja_vectors_text MATCH ?1 AND v.collection = ?2 \
+                 ORDER BY bm25(freyja_vectors_text), v.id LIMIT ?3 OFFSET ?4",
+            )
+            .bind(&pattern)
+            .bind(&self.collection)
+            .bind(page)
+            .bind(offset)
+            .fetch_all(&mut *tx)
+            .await?;
+            let last = i64::try_from(rows.len()).unwrap_or(i64::MAX) < page;
+            for (text, metadata, score) in rows {
+                let metadata: Value = serde_json::from_str(&metadata)?;
+                if keys.is_some_and(|keys| !matches(&metadata, keys)) {
+                    continue;
+                }
+                hits.push(Hit::new(text, score as f32).metadata(metadata));
+                if hits.len() == k {
+                    break;
+                }
+            }
+            if hits.len() == k || last || keys.is_none() {
+                break;
+            }
+            offset += page;
+        }
+        tx.commit().await?;
+        Ok(hits)
     }
 
     /// Deletes every vector in this collection, and no other.
@@ -266,6 +373,18 @@ impl VectorStore for SqliteVectorStore {
         Box::pin(async move {
             let keys = filter_keys(filter)?;
             self.nearest(vector, k, Some(keys)).await
+        })
+    }
+
+    fn search_text<'a>(
+        &'a self,
+        query: &'a str,
+        k: usize,
+        filter: Option<&'a Value>,
+    ) -> StorageFuture<'a, Vec<Hit>> {
+        Box::pin(async move {
+            let keys = filter.map(filter_keys).transpose()?;
+            self.best_matches(query, k, keys).await
         })
     }
 }

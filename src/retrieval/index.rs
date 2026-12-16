@@ -1,5 +1,6 @@
 //! Texts and their vectors, searched by meaning.
 
+use super::keyword::fuse;
 use super::{Embedder, InMemoryVectors, IndexTool, VectorStore};
 use crate::{EmbedRequest, Embeddings, Error, StorageError, Usage};
 use serde_json::Value;
@@ -246,6 +247,50 @@ impl Index {
         Ok(self.search_metered(query, k, Some(filter)).await?.0)
     }
 
+    /// The `k` texts that best match `query` by meaning and by its words
+    /// together, best first.
+    ///
+    /// A search by meaning misses what it has no sense of, such as an error
+    /// code, a product name or an id, and a search by words misses a
+    /// paraphrase. This runs both, the keyword search while the query is
+    /// embedded, and merges them by reciprocal rank fusion: a text high in
+    /// both comes first, and a text only one of them finds can still make
+    /// the `k`. Each search looks at the best `4 * k`, and at least 20.
+    ///
+    /// A hit's score is its fused score, `1 / (61 + rank)` summed over the
+    /// two rankings, so it ranks hits of one search and is not a cosine
+    /// similarity. The store must search by keyword, as
+    /// [`VectorStore::search_text`] describes: [`InMemoryVectors`] and the
+    /// stores of `freyja-sqlx` do.
+    ///
+    /// ```
+    /// # async fn run() -> Result<(), freyja::Error> {
+    /// use freyja::Index;
+    /// use freyja::testing::HashEmbedder;
+    ///
+    /// let index = Index::new(HashEmbedder, "hash");
+    /// index.add(["Error E1042 means the disk is full.", "Restart the router."]).await?;
+    /// let hits = index.search_hybrid("what is E1042?", 1).await?;
+    /// assert!(hits[0].text.contains("E1042"));
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub async fn search_hybrid(&self, query: &str, k: usize) -> Result<Vec<Hit>, Error> {
+        Ok(self.search_hybrid_metered(query, k, None).await?.0)
+    }
+
+    /// [`Index::search_hybrid`] over only the texts whose metadata matches
+    /// `filter`, as [`Index::search_filtered`] describes. The store must
+    /// filter both searches.
+    pub async fn search_hybrid_filtered(
+        &self,
+        query: &str,
+        k: usize,
+        filter: &Value,
+    ) -> Result<Vec<Hit>, Error> {
+        Ok(self.search_hybrid_metered(query, k, Some(filter)).await?.0)
+    }
+
     /// The `k` texts closest to `vector`, closest first, for a query embedded
     /// elsewhere with the same model.
     pub async fn search_vector(&self, vector: &[f32], k: usize) -> Result<Vec<Hit>, Error> {
@@ -314,6 +359,28 @@ impl Index {
             (None, _) => Vec::new(),
         };
         Ok((hits, embeddings.usage))
+    }
+
+    pub(super) async fn search_hybrid_metered(
+        &self,
+        query: &str,
+        k: usize,
+        filter: Option<&Value>,
+    ) -> Result<(Vec<Hit>, Option<Usage>), Error> {
+        if k == 0 {
+            return Ok((Vec::new(), None));
+        }
+        let depth = k.saturating_mul(4).max(20);
+        // The keyword search runs while the query is embedded, so it adds
+        // nothing to the time the embedding request takes.
+        let (meaning, words) = futures_util::future::join(
+            self.search_metered(query, depth, filter),
+            self.store.search_text(query, depth, filter),
+        )
+        .await;
+        let (meaning, usage) = meaning?;
+        let words = words.map_err(store_error)?;
+        Ok((fuse(meaning, words, k), usage))
     }
 
     async fn embed(&self, inputs: Vec<String>) -> Result<Embeddings, Error> {
