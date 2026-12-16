@@ -2,7 +2,9 @@
 
 Notable changes per release. Freyja is pre-1.0, so a minor version may break.
 
-## Unreleased
+## 0.7.7 - 2026-12-16
+
+SQLite vectors: an index can persist in a SQLite file, with no server and no extension.
 
 ### Added
 
