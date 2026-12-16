@@ -7,6 +7,7 @@ Notable changes per release. Freyja is pre-1.0, so a minor version may break.
 ### Changed
 
 - `InMemoryVectors` search copies the text and metadata of only the `k` hits it returns, and selects them without sorting every score. A search over 50,000 vectors of 384 numbers went from 314 ms to about 20 ms, and its peak memory from 44 MB to 1 MB.
+- `InMemoryVectors` holds metadata as a list of its top-level keys instead of a JSON map, and trims each text and vector to its length. 50,000 chunks of 384 numbers went from 114 MiB to 88 MiB, against 81 MiB of text, metadata and vectors, with search no slower.
 - `cosine_similarity` keeps eight running sums, so the compiler can use vector instructions.
 - `SqliteVectorStore` search reads only ids and vectors while it scans, plus metadata when a filter needs it, and reads the text of the `k` hits once the scan is done. A search over 20,000 vectors went from 543 ms to about 130 ms.
 

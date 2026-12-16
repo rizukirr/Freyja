@@ -93,12 +93,6 @@ pub(crate) fn nearest_first(scored: &mut Vec<(f32, usize)>, k: usize) {
     scored.sort_unstable_by(order);
 }
 
-/// Whether `metadata` holds an equal value for every key of a filter.
-fn matches(metadata: &Value, keys: &serde_json::Map<String, Value>) -> bool {
-    keys.iter()
-        .all(|(key, value)| metadata.get(key) == Some(value))
-}
-
 impl<T: VectorStore + ?Sized> VectorStore for Arc<T> {
     fn insert(&self, entries: Vec<(Document, Vec<f32>)>) -> StorageFuture<'_, ()> {
         (**self).insert(entries)
@@ -140,7 +134,66 @@ pub struct InMemoryVectors {
 }
 
 /// Each kept document with its vector.
-type Entries = Vec<(Document, Vec<f32>)>;
+type Entries = Vec<Entry>;
+
+/// A document as the store keeps it, trimmed to its length.
+#[derive(Debug)]
+struct Entry {
+    text: Box<str>,
+    metadata: Metadata,
+    vector: Box<[f32]>,
+}
+
+/// Metadata as the store keeps it.
+///
+/// An object is held as a list of its top-level keys rather than as a JSON
+/// map, the only level a filter reads. A map of two short keys takes about
+/// 700 bytes, and the list about 150, which for a store of small chunks is
+/// a quarter of all it holds.
+#[derive(Debug)]
+enum Metadata {
+    Fields(Box<[(Box<str>, Value)]>),
+    Other(Value),
+}
+
+impl Metadata {
+    fn new(metadata: Value) -> Self {
+        match metadata {
+            Value::Object(map) => Self::Fields(
+                map.into_iter()
+                    .map(|(key, value)| (key.into_boxed_str(), value))
+                    .collect(),
+            ),
+            other => Self::Other(other),
+        }
+    }
+
+    /// Whether it holds an equal value for every key of a filter. Metadata
+    /// that is not an object matches no filter.
+    fn matches(&self, keys: &serde_json::Map<String, Value>) -> bool {
+        let Self::Fields(fields) = self else {
+            return false;
+        };
+        keys.iter().all(|(key, value)| {
+            fields
+                .iter()
+                .any(|(have, held)| **have == **key && held == value)
+        })
+    }
+
+    /// The metadata as it was inserted.
+    fn to_value(&self) -> Value {
+        match self {
+            Self::Fields(fields) => Value::Object(
+                fields
+                    .iter()
+                    .map(|(key, value)| (key.to_string(), value.clone()))
+                    .collect(),
+            ),
+            Self::Other(value) => value.clone(),
+        }
+    }
+}
 
 impl InMemoryVectors {
     /// An empty store.
@@ -164,15 +217,15 @@ impl InMemoryVectors {
         let mut scored: Vec<(f32, usize)> = entries
             .iter()
             .enumerate()
-            .filter(|(_, (document, _))| keys.is_none_or(|keys| matches(&document.metadata, keys)))
-            .map(|(at, (_, stored))| (cosine_similarity(vector, stored), at))
+            .filter(|(_, entry)| keys.is_none_or(|keys| entry.metadata.matches(keys)))
+            .map(|(at, entry)| (cosine_similarity(vector, &entry.vector), at))
             .collect();
         nearest_first(&mut scored, k);
         scored
             .into_iter()
             .map(|(score, at)| {
-                let document = &entries[at].0;
-                Hit::new(document.text.clone(), score).metadata(document.metadata.clone())
+                let entry = &entries[at];
+                Hit::new(entry.text.to_string(), score).metadata(entry.metadata.to_value())
             })
             .collect()
     }
@@ -183,7 +236,11 @@ impl VectorStore for InMemoryVectors {
         self.entries
             .write()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .extend(entries);
+            .extend(entries.into_iter().map(|(document, vector)| Entry {
+                text: document.text.into_boxed_str(),
+                metadata: Metadata::new(document.metadata),
+                vector: vector.into_boxed_slice(),
+            }));
         Box::pin(async { Ok(()) })
     }
 
@@ -218,7 +275,7 @@ impl VectorStore for InMemoryVectors {
                 .write()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
             let before = entries.len();
-            entries.retain(|(document, _)| !matches(&document.metadata, keys));
+            entries.retain(|entry| !entry.metadata.matches(keys));
             before - entries.len()
         });
         Box::pin(async move { deleted })
@@ -338,6 +395,63 @@ mod tests {
             .unwrap();
         assert_eq!(hits.len(), 1);
         assert_eq!(hits[0].text, "near");
+    }
+
+    #[tokio::test]
+    async fn every_kind_of_metadata_comes_back_as_inserted() {
+        let kinds = [
+            json!({}),
+            json!(null),
+            json!("a string"),
+            json!([1, 2]),
+            json!({"b": 1, "a": {"nested": [true, null]}, "c": 2.5}),
+        ];
+        let store = InMemoryVectors::new();
+        let entries = kinds
+            .iter()
+            .enumerate()
+            .map(|(at, metadata)| {
+                let vector = (0..kinds.len())
+                    .map(|i| if i == at { 1.0 } else { 0.0 })
+                    .collect();
+                (
+                    Document::new(format!("text {at}")).metadata(metadata.clone()),
+                    vector,
+                )
+            })
+            .collect();
+        store.insert(entries).await.unwrap();
+
+        for (at, metadata) in kinds.iter().enumerate() {
+            let probe: Vec<f32> = (0..kinds.len())
+                .map(|i| if i == at { 1.0 } else { 0.0 })
+                .collect();
+            let hit = store.search(&probe, 1).await.unwrap().remove(0);
+            assert_eq!(hit.text, format!("text {at}"));
+            assert_eq!(&hit.metadata, metadata);
+        }
+
+        // Only an object has keys to match, and a nested value matches whole.
+        let probe = [0.0, 0.0, 0.0, 0.0, 1.0];
+        let nested = json!({"a": {"nested": [true, null]}});
+        assert_eq!(
+            store
+                .search_filtered(&probe, 5, &nested)
+                .await
+                .unwrap()
+                .len(),
+            1
+        );
+        let partial = json!({"a": {"nested": [true]}});
+        assert!(
+            store
+                .search_filtered(&probe, 5, &partial)
+                .await
+                .unwrap()
+                .is_empty()
+        );
+        assert_eq!(store.delete(&json!({"c": 2.5})).await.unwrap(), 1);
+        assert_eq!(store.len().await.unwrap(), 4);
     }
 
     #[tokio::test]
