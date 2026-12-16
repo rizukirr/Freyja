@@ -324,16 +324,17 @@ impl Client {
 
     /// Sends a request and deserializes the answer into `T`.
     ///
-    /// The companion to [`ResponseFormat::JsonSchema`]: you constrain the
-    /// model's output to a shape, and this hands back that shape instead of a
-    /// string you parse yourself.
+    /// The companion to [`ResponseFormat::of`]: the request asks for the
+    /// shape of `T`, and this hands back a `T` instead of a string you parse
+    /// yourself.
     ///
     /// ```no_run
     /// # async fn run(client: freyja::Client) -> Result<(), freyja::Error> {
     /// use freyja::{GenerateRequest, Message, ResponseFormat, Role};
+    /// use schemars::JsonSchema;
     /// use serde::Deserialize;
     ///
-    /// #[derive(Deserialize)]
+    /// #[derive(Deserialize, JsonSchema)]
     /// struct Recommendation {
     ///     name: String,
     ///     purpose: String,
@@ -341,19 +342,7 @@ impl Client {
     ///
     /// let request = GenerateRequest::new()
     ///     .message(Message::text(Role::User, "Recommend one Rust crate for JSON."))
-    ///     .response_format(ResponseFormat::JsonSchema {
-    ///         name: "recommendation".into(),
-    ///         schema: serde_json::json!({
-    ///             "type": "object",
-    ///             "properties": {
-    ///                 "name": {"type": "string"},
-    ///                 "purpose": {"type": "string"}
-    ///             },
-    ///             "required": ["name", "purpose"],
-    ///             "additionalProperties": false
-    ///         }),
-    ///         strict: true,
-    ///     });
+    ///     .response_format(ResponseFormat::of::<Recommendation>());
     ///
     /// let recommendation: Recommendation = client.generate_as(&request).await?;
     /// println!("{}", recommendation.name);
@@ -361,8 +350,8 @@ impl Client {
     /// # }
     /// ```
     ///
-    /// The schema is still written by hand, and must be kept in step with `T`
-    /// yourself. Deriving one from the type is not implemented.
+    /// A schema written by hand in [`ResponseFormat::JsonSchema`] works too,
+    /// for a type that does not derive `JsonSchema`.
     ///
     /// # Errors
     ///

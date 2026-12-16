@@ -551,6 +551,7 @@ impl<S: Storage> Conversation<S> {
                 usage,
                 turns: 0,
                 agent: None,
+                endpoint: self.agent.endpoint(),
             };
             return self.hand_off(run, active, cx, sink).await;
         }
@@ -571,6 +572,7 @@ impl<S: Storage> Conversation<S> {
                 usage,
                 turns: 0,
                 agent: None,
+                endpoint: self.agent.endpoint(),
             };
             if let Some(reason) = tool_stop {
                 return Ok(stopped(StopReason::Stopped(reason)));

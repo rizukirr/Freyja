@@ -5,6 +5,7 @@ use crate::endpoint::EndpointConfig;
 use crate::error::Error;
 use crate::model::{
     GenerateRequest, InputContent, ReasoningEffort, ResponseFormat, Role, ToolChoice,
+    grammar_schema,
 };
 use serde::Serialize;
 use serde_json::Value;
@@ -265,7 +266,7 @@ impl<'a> Request<'a> {
                 ResponseFormat::JsonSchema { schema, .. } => {
                     output_config.insert(
                         "format".into(),
-                        serde_json::json!({"type": "json_schema", "schema": schema}),
+                        serde_json::json!({"type": "json_schema", "schema": grammar_schema(schema)}),
                     );
                 }
             }
@@ -297,7 +298,13 @@ impl<'a> Request<'a> {
                 .map(|tool| ToolWire {
                     name: &tool.name,
                     description: tool.description.as_deref(),
-                    input_schema: tool.schema(),
+                    // A strict tool goes through the same grammar as an
+                    // output schema, and is rejected for the same keywords.
+                    input_schema: if tool.strict == Some(true) {
+                        grammar_schema(&tool.schema())
+                    } else {
+                        tool.schema()
+                    },
                     strict: tool.strict,
                 })
                 .collect(),

@@ -325,6 +325,7 @@ impl Agent {
             usage,
             turns,
             agent: None,
+            endpoint: self.endpoint(),
         })
     }
 

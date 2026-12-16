@@ -11,6 +11,7 @@ pub use embed::{EmbedRequest, Embeddings, cosine_similarity};
 pub use message::{InputContent, Message, ReasoningEffort, Role};
 pub use request::GenerateRequest;
 pub use response::{GenerateResponse, OutputContent, ResponseStatus, Usage};
+pub(crate) use schema::grammar_schema;
 pub use schema::{ResponseFormat, strict_schema};
 pub use tools::{Context, MeteredFuture, Tool, ToolChoice, ToolDefinition, ToolError, ToolFuture};
 
