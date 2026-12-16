@@ -128,9 +128,13 @@ impl<T: VectorStore + ?Sized> VectorStore for Arc<T> {
 ///
 /// Quick for thousands of texts and slow for millions, and gone when the
 /// process ends. Clones share the same texts.
+///
+/// [`InMemoryVectors::quantized`] keeps each vector in a quarter of the
+/// memory, for scores that are close rather than exact.
 #[derive(Debug, Clone, Default)]
 pub struct InMemoryVectors {
     entries: Arc<RwLock<Entries>>,
+    quantized: bool,
 }
 
 /// Each kept document with its vector.
@@ -141,7 +145,68 @@ type Entries = Vec<Entry>;
 struct Entry {
     text: Box<str>,
     metadata: Metadata,
-    vector: Box<[f32]>,
+    vector: Stored,
+}
+
+/// A vector as the store keeps it.
+#[derive(Debug)]
+enum Stored {
+    Full(Box<[f32]>),
+    /// Each number scaled so the largest becomes 127 and rounded, with the
+    /// length of the rounded vector. Cosine similarity ignores the scale, so
+    /// the scale itself is not kept.
+    Quantized {
+        values: Box<[i8]>,
+        norm: f32,
+    },
+}
+
+impl Stored {
+    fn new(vector: Vec<f32>, quantized: bool) -> Self {
+        if !quantized {
+            return Self::Full(vector.into_boxed_slice());
+        }
+        let largest = vector
+            .iter()
+            .fold(0.0f32, |largest, x| largest.max(x.abs()));
+        let scale = if largest > 0.0 { 127.0 / largest } else { 0.0 };
+        let values: Box<[i8]> = vector.iter().map(|x| (x * scale).round() as i8).collect();
+        let norm = values
+            .iter()
+            .map(|&x| f32::from(x) * f32::from(x))
+            .sum::<f32>()
+            .sqrt();
+        Self::Quantized { values, norm }
+    }
+
+    /// Cosine similarity with `query`, whose length is `query_norm`. Zero
+    /// for a length that differs or a vector of zeros, as
+    /// [`cosine_similarity`] answers.
+    fn similarity(&self, query: &[f32], query_norm: f32) -> f32 {
+        match self {
+            Self::Full(stored) => cosine_similarity(query, stored),
+            Self::Quantized { values, norm } => {
+                if values.len() != query.len() || *norm == 0.0 || query_norm == 0.0 {
+                    return 0.0;
+                }
+                // Eight independent sums, as in `cosine_similarity`.
+                const LANES: usize = 8;
+                let mut dot = [0.0f32; LANES];
+                let (chunks_q, rest_q) = query.as_chunks::<LANES>();
+                let (chunks_v, rest_v) = values.as_chunks::<LANES>();
+                for (q, v) in chunks_q.iter().zip(chunks_v) {
+                    for lane in 0..LANES {
+                        dot[lane] += q[lane] * f32::from(v[lane]);
+                    }
+                }
+                let mut dot = dot.iter().sum::<f32>();
+                for (q, v) in rest_q.iter().zip(rest_v) {
+                    dot += q * f32::from(*v);
+                }
+                (dot / (query_norm * norm)).clamp(-1.0, 1.0)
+            }
+        }
+    }
 }
 
 /// Metadata as the store keeps it.
@@ -201,6 +266,32 @@ impl InMemoryVectors {
         Self::default()
     }
 
+    /// An empty store that keeps each vector as 8-bit integers, a quarter of
+    /// the memory of [`InMemoryVectors::new`].
+    ///
+    /// Each number is scaled so the largest becomes 127, then rounded, so a
+    /// score is within about 0.01 of the exact cosine similarity, and two
+    /// texts that score almost the same may swap places. The query itself is
+    /// not rounded.
+    ///
+    /// ```
+    /// use freyja::{Document, InMemoryVectors, VectorStore};
+    ///
+    /// # async fn run() -> Result<(), freyja::StorageError> {
+    /// let store = InMemoryVectors::quantized();
+    /// store.insert(vec![(Document::new("a"), vec![0.9, 0.1, 0.0])]).await?;
+    /// let hits = store.search(&[0.9, 0.1, 0.0], 1).await?;
+    /// assert!((hits[0].score - 1.0).abs() < 0.01);
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn quantized() -> Self {
+        Self {
+            quantized: true,
+            ..Self::default()
+        }
+    }
+
     /// The `k` nearest texts, of only those matching `keys` when given.
     fn hits(
         &self,
@@ -212,13 +303,14 @@ impl InMemoryVectors {
             .entries
             .read()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let query_norm = vector.iter().map(|x| x * x).sum::<f32>().sqrt();
         // Scores and positions only, so a search copies the text and
         // metadata of the `k` it returns and of no other entry.
         let mut scored: Vec<(f32, usize)> = entries
             .iter()
             .enumerate()
             .filter(|(_, entry)| keys.is_none_or(|keys| entry.metadata.matches(keys)))
-            .map(|(at, entry)| (cosine_similarity(vector, &entry.vector), at))
+            .map(|(at, entry)| (entry.vector.similarity(vector, query_norm), at))
             .collect();
         nearest_first(&mut scored, k);
         scored
@@ -239,7 +331,7 @@ impl VectorStore for InMemoryVectors {
             .extend(entries.into_iter().map(|(document, vector)| Entry {
                 text: document.text.into_boxed_str(),
                 metadata: Metadata::new(document.metadata),
-                vector: vector.into_boxed_slice(),
+                vector: Stored::new(vector, self.quantized),
             }));
         Box::pin(async { Ok(()) })
     }
@@ -395,6 +487,60 @@ mod tests {
             .unwrap();
         assert_eq!(hits.len(), 1);
         assert_eq!(hits[0].text, "near");
+    }
+
+    #[tokio::test]
+    async fn a_quantized_store_keeps_the_rules() {
+        crate::testing::vector_store_conformance(InMemoryVectors::quantized).await;
+    }
+
+    #[tokio::test]
+    async fn quantized_scores_stay_close_to_exact() {
+        // A fixed pseudo-random sequence, so the test needs no crate.
+        let mut seed = 0x2545_f491_u32;
+        let mut next = move || {
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            (seed as f32 / u32::MAX as f32) * 2.0 - 1.0
+        };
+        let vectors: Vec<Vec<f32>> = (0..200)
+            .map(|_| (0..384).map(|_| next()).collect())
+            .collect();
+        let store = InMemoryVectors::quantized();
+        store
+            .insert(
+                vectors
+                    .iter()
+                    .enumerate()
+                    .map(|(at, vector)| (Document::new(at.to_string()), vector.clone()))
+                    .collect(),
+            )
+            .await
+            .unwrap();
+
+        let query: Vec<f32> = (0..384).map(|_| next()).collect();
+        for hit in store.search(&query, 200).await.unwrap() {
+            let exact = cosine_similarity(&query, &vectors[hit.text.parse::<usize>().unwrap()]);
+            assert!(
+                (hit.score - exact).abs() < 0.01,
+                "{} against {exact}",
+                hit.score
+            );
+        }
+        // Zeros and a length that differs score zero, as unrounded.
+        store
+            .insert(vec![(Document::new("zeros"), vec![0.0; 384])])
+            .await
+            .unwrap();
+        store
+            .insert(vec![(Document::new("short"), vec![1.0; 3])])
+            .await
+            .unwrap();
+        let all = store.search(&query, 202).await.unwrap();
+        for text in ["zeros", "short"] {
+            assert_eq!(all.iter().find(|hit| hit.text == text).unwrap().score, 0.0);
+        }
     }
 
     #[tokio::test]
