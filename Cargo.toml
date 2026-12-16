@@ -7,8 +7,9 @@ edition = "2024"
 # deliberate margin above that floor.
 rust-version = "1.88"
 license = "MIT"
-description = "A provider-neutral LLM client: one request model, four wire dialects, any compatible endpoint."
+description = "Freyja is an open-source Rust library for LLM calls and AI agents"
 repository = "https://github.com/rizukirr/Freyja"
+homepage = "https://rizukirr.github.io/freyja-web/"
 documentation = "https://docs.rs/freyja"
 readme = "README.md"
 keywords = ["llm", "ai", "openai", "anthropic", "gemini"]

@@ -6,6 +6,7 @@ rust-version = "1.88"
 license = "MIT"
 description = "Procedural macros for freyja"
 repository = "https://github.com/rizukirr/Freyja"
+homepage = "https://rizukirr.github.io/freyja-web/"
 
 [lib]
 proc-macro = true
