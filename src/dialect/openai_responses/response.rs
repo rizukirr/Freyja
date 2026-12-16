@@ -32,12 +32,13 @@ struct UsageWire {
 
 impl From<Response> for GenerateResponse {
     fn from(value: Response) -> Self {
+        let status = waiting_on_tools(parse_status(value.status), &value.output);
         let content = value.output.into_iter().flat_map(convert_item).collect();
 
         Self {
             id: value.id,
             model: value.model,
-            status: parse_status(value.status),
+            status,
             content,
             usage: value.usage.map(|u| Usage {
                 total_tokens: u.total_tokens,
@@ -103,6 +104,21 @@ fn convert_item(item: Value) -> Vec<OutputContent> {
     }
 }
 
+/// `RequiresAction` for a completed response that asks for a function call.
+/// The Responses API reports such a response as `completed`, where every other
+/// dialect says it waits on a tool result, which is what `RequiresAction`
+/// means.
+pub(crate) fn waiting_on_tools(status: ResponseStatus, output: &[Value]) -> ResponseStatus {
+    let calls = output
+        .iter()
+        .any(|item| item.get("type").and_then(Value::as_str) == Some("function_call"));
+    if status == ResponseStatus::Completed && calls {
+        ResponseStatus::RequiresAction
+    } else {
+        status
+    }
+}
+
 pub(crate) fn parse_status(status: String) -> ResponseStatus {
     match status.as_str() {
         "completed" => ResponseStatus::Completed,
@@ -165,6 +181,23 @@ mod tests {
         assert_eq!(response.output_text(), "hello");
         assert_eq!(response.status, ResponseStatus::Completed);
         assert_eq!(response.usage.unwrap().total_tokens, 3);
+    }
+
+    #[test]
+    fn a_completed_response_with_a_function_call_requires_action() {
+        // What the API sends live: `completed`, with the call in the output.
+        let wire: Response = serde_json::from_value(serde_json::json!({
+            "id": "resp_1", "model": "gpt-test", "status": "completed",
+            "output": [{
+                "type": "function_call", "call_id": "call_1",
+                "name": "add", "arguments": "{\"a\":2,\"b\":3}"
+            }]
+        }))
+        .unwrap();
+        assert_eq!(
+            GenerateResponse::from(wire).status,
+            ResponseStatus::RequiresAction
+        );
     }
 
     #[test]

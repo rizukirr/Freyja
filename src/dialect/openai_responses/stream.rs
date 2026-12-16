@@ -110,14 +110,17 @@ impl StreamDecoder for Decoder {
                     // the strings differ per provider, and every divergence
                     // found in review came from this mapping drifting from the
                     // parser's.
-                    status: Some(match response["status"].as_str() {
-                        Some("completed") => ResponseStatus::Completed,
-                        Some("incomplete") => ResponseStatus::Incomplete,
-                        Some("requires_action") => ResponseStatus::RequiresAction,
-                        Some("failed") => ResponseStatus::Failed,
-                        Some(other) => ResponseStatus::Other(other.to_string()),
-                        None => ResponseStatus::Completed,
-                    }),
+                    status: Some(super::response::waiting_on_tools(
+                        match response["status"].as_str() {
+                            Some("completed") => ResponseStatus::Completed,
+                            Some("incomplete") => ResponseStatus::Incomplete,
+                            Some("requires_action") => ResponseStatus::RequiresAction,
+                            Some("failed") => ResponseStatus::Failed,
+                            Some(other) => ResponseStatus::Other(other.to_string()),
+                            None => ResponseStatus::Completed,
+                        },
+                        response["output"].as_array().map_or(&[], Vec::as_slice),
+                    )),
                     usage,
                     provider_metadata: Some(response.clone()),
                 });
@@ -352,6 +355,18 @@ mod tests {
             "the done frame repeats the complete arguments, so it must replace \
              the buffer rather than append and double-count"
         );
+    }
+
+    #[test]
+    fn a_completed_stream_with_a_function_call_requires_action() {
+        let deltas = decode_all(&[(
+            "response.completed",
+            r#"{"response":{"id":"resp_1","model":"gpt-5","status":"completed","output":[{"type":"function_call","call_id":"call_1","name":"add","arguments":"{}"}]}}"#,
+        )]);
+        let [RawDelta::Meta { status, .. }] = deltas.as_slice() else {
+            panic!("one Meta delta, got {deltas:?}");
+        };
+        assert_eq!(status, &Some(ResponseStatus::RequiresAction));
     }
 
     #[test]
