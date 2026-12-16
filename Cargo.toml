@@ -45,5 +45,11 @@ tokio = { version = "1", features = ["macros", "rt-multi-thread", "time"] }
 # `tracing` event.
 tracing = ["dep:tracing"]
 
+# `cargo bench --bench retrieval`: time and memory of in-memory search, with
+# no network and no key.
+[[bench]]
+name = "retrieval"
+harness = false
+
 [package.metadata.docs.rs]
 all-features = true
