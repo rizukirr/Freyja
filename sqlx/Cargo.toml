@@ -8,6 +8,7 @@ rust-version = "1.94"
 license = "MIT"
 description = "Postgres, MySQL and SQLite storage for freyja conversations and search indexes, through sqlx"
 repository = "https://github.com/rizukirr/Freyja"
+homepage = "https://rizukirr.github.io/freyja-web/"
 documentation = "https://docs.rs/freyja-sqlx"
 keywords = ["llm", "ai", "agent", "sqlite", "pgvector"]
 categories = ["database", "asynchronous"]

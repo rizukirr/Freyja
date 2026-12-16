@@ -7,6 +7,7 @@ rust-version = "1.88"
 license = "MIT"
 description = "MCP servers' tools for freyja agents, through the official rmcp SDK"
 repository = "https://github.com/rizukirr/Freyja"
+homepage = "https://rizukirr.github.io/freyja-web/"
 documentation = "https://docs.rs/freyja-mcp"
 keywords = ["llm", "ai", "agent", "mcp", "tools"]
 categories = ["api-bindings", "asynchronous"]
