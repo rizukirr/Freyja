@@ -4,6 +4,10 @@ Notable changes per release. Freyja is pre-1.0, so a minor version may break.
 
 ## Unreleased
 
+### Added
+
+- `InMemoryVectors::quantized()`, a store that keeps each vector as 8-bit integers. 50,000 chunks of 384 numbers take 33 MiB instead of 88 MiB, and a score is within about 0.01 of the exact cosine similarity.
+
 ### Changed
 
 - `InMemoryVectors` search copies the text and metadata of only the `k` hits it returns, and selects them without sorting every score. A search over 50,000 vectors of 384 numbers went from 314 ms to about 20 ms, and its peak memory from 44 MB to 1 MB.
