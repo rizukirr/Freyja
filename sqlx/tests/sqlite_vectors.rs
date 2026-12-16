@@ -211,3 +211,19 @@ async fn search_filtered_matches_metadata_within_one_collection() {
             .is_err()
     );
 }
+
+#[tokio::test]
+async fn equal_scores_come_back_in_insertion_order() {
+    let db = Db::new("ties");
+    let store = SqliteVectorStore::new(db.open().await, "docs");
+    // Enough equal scores that an unstable sort would reorder them.
+    let entries: Vec<(Document, Vec<f32>)> = (0..200)
+        .map(|i| (format!("same {i}").into(), vec![1.0, 0.0, 0.0]))
+        .collect();
+    store.insert(entries).await.unwrap();
+
+    let hits = store.search(&[1.0, 0.0, 0.0], 50).await.unwrap();
+    let texts: Vec<String> = hits.into_iter().map(|hit| hit.text).collect();
+    let expected: Vec<String> = (0..50).map(|i| format!("same {i}")).collect();
+    assert_eq!(texts, expected);
+}
