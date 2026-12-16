@@ -104,6 +104,13 @@ cargo clippy --all-targets -- -D warnings
 cargo fmt --check
 ```
 
+Two benchmarks print the time and memory of search, with no network and no key. Run them before and after a change on one machine, since the numbers move with the machine:
+
+```bash
+cargo bench --bench retrieval
+cargo bench -p freyja-sqlx --features sqlite --bench sqlite
+```
+
 Rust edition 2024, minimum toolchain 1.88. [Architecture](https://rizukirr.github.io/freyja-web/docs/internals/architecture) explains the layout for contributors.
 
 ## License

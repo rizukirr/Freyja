@@ -34,5 +34,11 @@ sqlx = { version = "0.9.1", default-features = false }
 sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio"] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 
+# `cargo bench -p freyja-sqlx --features sqlite --bench sqlite`.
+[[bench]]
+name = "sqlite"
+harness = false
+required-features = ["sqlite"]
+
 [package.metadata.docs.rs]
 all-features = true
