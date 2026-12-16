@@ -41,6 +41,43 @@ async fn main() -> Result<(), freyja::Error> {
 
 `#[tool]` turns a Rust function into a tool the model can call, with its arguments checked against the Rust types. `Agent` runs the loop: it calls the tool, sends the result back and repeats until the model answers. The conversation remembers the first question when the second one arrives.
 
+## Typed answers
+
+Ask for a Rust type instead of text. Derive `JsonSchema` next to `Deserialize`, and the model's answer comes back as your struct.
+
+```bash
+cargo add serde --features derive
+cargo add schemars
+```
+
+```rust
+use freyja::{Agent, Client, EndpointPreset, ResponseFormat};
+use schemars::JsonSchema;
+use serde::Deserialize;
+
+/// An invoice found in a text.
+#[derive(Deserialize, JsonSchema)]
+struct Invoice {
+    number: String,
+    customer: String,
+    total_cents: u64,
+}
+
+#[tokio::main]
+async fn main() -> Result<(), freyja::Error> {
+    let client = Client::from_env(EndpointPreset::Anthropic)?; // or OpenAi, Gemini
+
+    let agent = Agent::new(client).response_format(ResponseFormat::of::<Invoice>());
+    let run = agent.ask("Invoice 42 to Ana Lima comes to $12.50.").await?;
+
+    let invoice: Invoice = run.parse()?;
+    println!("#{} for {}: {} cents", invoice.number, invoice.customer, invoice.total_cents);
+    Ok(())
+}
+```
+
+`ResponseFormat::of` derives a strict schema from the type, and doc comments become descriptions the model reads. Tools still work alongside it, so the agent can look things up before it answers.
+
 ## What it does
 
 | Area | What you get |
@@ -49,7 +86,7 @@ async fn main() -> Result<(), freyja::Error> {
 | Conversations | In-memory, file, Postgres, MySQL or SQLite storage, windows and summaries that keep long chats within the context |
 | Multi-agent | One agent as another's tool, and teams that hand a conversation to each other |
 | Control | Token budgets, dollar cost limits and a stop signal, each shared by every agent in a request |
-| Retrieval | Embeddings on OpenAI and Gemini, and an index an agent can search by meaning, in memory or in Postgres with pgvector |
+| Retrieval | Embeddings on OpenAI and Gemini, and an index an agent can search by meaning, in memory, in SQLite or in Postgres with pgvector, filtered by metadata |
 | Output | Streaming on every provider, and structured output parsed into your own types |
 | Testing | A scripted model, record and replay of real runs, and `tracing` spans |
 
