@@ -2,7 +2,9 @@
 
 Notable changes per release. Freyja is pre-1.0, so a minor version may break.
 
-## Unreleased
+## 0.8.0 - 2026-12-16
+
+Typed answers: an agent or a request asks for a Rust type, derived with `ResponseFormat::of`, and reads it back with `Run::parse` or `generate_as`. A minor version, because a Responses API function call now reports `RequiresAction` instead of `Completed`.
 
 ### Added
 
