@@ -2,7 +2,9 @@
 
 Notable changes per release. Freyja is pre-1.0, so a minor version may break.
 
-## Unreleased
+## 0.8.1 - 2026-12-16
+
+Faster vector search and a smaller in-memory store, and `InMemoryVectors::quantized` for a store a third the size.
 
 ### Added
 
