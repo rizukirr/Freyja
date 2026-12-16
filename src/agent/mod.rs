@@ -23,8 +23,8 @@ pub use tool::AgentTool;
 pub use tracing::Tracing;
 
 use crate::{
-    Context, Dialect, Error, GenerateRequest, Message, ReasoningEffort, Storage, StreamEvent, Tool,
-    ToolChoice, ToolDefinition, Usage,
+    Context, Dialect, Error, GenerateRequest, Message, ReasoningEffort, ResponseFormat, Storage,
+    StreamEvent, Tool, ToolChoice, ToolDefinition, Usage,
 };
 use serde_json::Value;
 use std::sync::Arc;
@@ -40,8 +40,7 @@ type GuardFn = dyn Fn(&ToolCall, &Context) -> Decision + Send + Sync;
 /// `previous_response_id` is deliberately unreachable from here: it means the
 /// vendor holds the conversation, and an `Agent` run holds it in the caller's
 /// vector, so setting both would give one run two disagreeing transcripts.
-/// `metadata` and `response_format` are simply not exposed yet, and adding
-/// either later breaks nothing.
+/// `metadata` is simply not exposed yet, and adding it later breaks nothing.
 #[derive(Clone)]
 pub struct Agent {
     model: Arc<dyn crate::Model>,
@@ -77,6 +76,50 @@ pub struct Run {
     pub turns: usize,
     /// The team member that gave the final answer, `None` outside a team.
     pub agent: Option<String>,
+    /// The model that answered, named in a parse error.
+    pub(crate) endpoint: Arc<str>,
+}
+
+impl Run {
+    /// The answer deserialized into `T`.
+    ///
+    /// The companion to [`Agent::response_format`]: with
+    /// [`ResponseFormat::of`] the model answers in the shape of `T`, and this
+    /// hands back a `T` instead of text.
+    ///
+    /// ```no_run
+    /// # async fn run(client: freyja::Client) -> Result<(), freyja::Error> {
+    /// use freyja::{Agent, ResponseFormat};
+    /// use schemars::JsonSchema;
+    /// use serde::Deserialize;
+    ///
+    /// #[derive(Deserialize, JsonSchema)]
+    /// struct Invoice {
+    ///     number: String,
+    ///     total_cents: u64,
+    /// }
+    ///
+    /// let agent = Agent::new(client).response_format(ResponseFormat::of::<Invoice>());
+    /// let run = agent.ask("Invoice 42 comes to $12.50. Extract it.").await?;
+    /// let invoice: Invoice = run.parse()?;
+    /// # Ok(())
+    /// # }
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// [`Error::OutputMismatch`] when the answer is not a `T`. It keeps the
+    /// answer's text, and is flagged `truncated` when the run stopped with
+    /// [`StopReason::Incomplete`], since a cut-off answer is the usual cause
+    /// and a larger [`Agent::max_tokens`] the usual fix.
+    pub fn parse<T: serde::de::DeserializeOwned>(&self) -> Result<T, Error> {
+        serde_json::from_str(&self.answer).map_err(|error| Error::OutputMismatch {
+            endpoint: self.endpoint.clone(),
+            message: error.to_string(),
+            text: self.answer.clone(),
+            truncated: self.stop == StopReason::Incomplete,
+        })
+    }
 }
 
 /// One thing that happened during [`Sending::stream`], as it
@@ -275,6 +318,21 @@ impl Agent {
     pub fn reasoning_effort(mut self, effort: ReasoningEffort) -> Self {
         self.template = core::mem::take(&mut self.template).reasoning_effort(effort);
         self
+    }
+
+    /// Constrains the shape of every answer, such as
+    /// [`ResponseFormat::of`] for a type, and [`Run::parse`] reads it back.
+    ///
+    /// The model can still call tools first. The format applies to its
+    /// answers, so the final one comes back in the shape asked for.
+    pub fn response_format(mut self, format: ResponseFormat) -> Self {
+        self.template = core::mem::take(&mut self.template).response_format(format);
+        self
+    }
+
+    /// The name a parse error gives for this agent's model.
+    pub(crate) fn endpoint(&self) -> Arc<str> {
+        Arc::from(self.model.name())
     }
 
     /// Constrains which tools the model may call.

@@ -2,6 +2,17 @@
 
 Notable changes per release. Freyja is pre-1.0, so a minor version may break.
 
+## Unreleased
+
+### Added
+
+- `ResponseFormat::of::<T>()` derives a strict JSON schema from a type that derives `schemars::JsonSchema`, so a typed answer no longer needs a schema written by hand. Doc comments become descriptions the model reads.
+- `Agent::response_format`, which constrains every answer of an agent, and `Run::parse::<T>()`, which reads the final answer back as `T` and fails with `Error::OutputMismatch` like `Client::generate_as`.
+
+### Fixed
+
+- On Anthropic, a response schema or a strict tool's schema no longer fails for keywords its structured outputs reject, such as the `minimum: 0` and `format: "uint32"` a derived schema puts on a `u32`. Each is taken out and added to the field's description, as Anthropic's SDKs do.
+
 ## 0.7.7 - 2026-12-16
 
 SQLite vectors: an index can persist in a SQLite file, with no server and no extension.
