@@ -2,7 +2,9 @@
 
 Notable changes per release. Freyja is pre-1.0, so a minor version may break.
 
-## Unreleased
+## 0.9.2 - 2026-12-17
+
+Evals: score an agent's answers over a fixed set of questions, and see whether a change made it better.
 
 ### Added
 
