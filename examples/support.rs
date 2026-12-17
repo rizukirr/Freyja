@@ -4,12 +4,16 @@
 //! Needs `OPENAI_API_KEY`. Run with `cargo run --example support` and type
 //! messages. The conversation is kept in `support-chat.jsonl`, so a second run
 //! carries on where the first stopped.
+//!
+//! `cargo run --example support -- eval` asks the agent five questions three
+//! times each and prints how many answers passed.
 
+use freyja::testing::{Eval, called, contains};
 use freyja::{Agent, Client, Decision, EndpointPreset, Index, JsonlStorage, StopReason, tool};
 use std::io::{self, BufRead, Write};
 
 #[tool(
-    description = "Looks up an order by its id, such as A1001, and returns its status and total"
+    description = "Looks up an order by the id the customer gave, and returns its status and total"
 )]
 fn lookup_order(order_id: String) -> String {
     match order_id.as_str() {
@@ -45,7 +49,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .system(
             "You are a support agent for an online shop. Search the help articles before \
              answering a question about policy, and answer only from them. Look up an order \
-             before talking about it. Keep answers short.",
+             before talking about it, and ask for the order id if the customer gave none. When \
+             a customer asks for a refund, call refund_order without asking them to confirm, \
+             since a person approves it. Keep answers short.",
         )
         .tool(
             help.into_tool("search_help", "Searches the help articles", 3)
@@ -58,6 +64,23 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             _ => Decision::Allow,
         })
         .max_turns(8);
+
+    if std::env::args().nth(1).as_deref() == Some("eval") {
+        let report = Eval::new()
+            .case("How long does a refund take?", contains("5 business days"))
+            .case("What does error E1042 mean?", contains("declined"))
+            .case("Where is order A1001?", called("lookup_order"))
+            // With no order id, it should ask for one instead of guessing.
+            .case("Where is my order?", |trial| !called("lookup_order")(trial))
+            .case("Order A1002 arrived broken, please refund it.", |trial| {
+                trial.run.stop == StopReason::Paused
+            })
+            .repeat(3)
+            .run(&agent)
+            .await;
+        println!("{report}");
+        return Ok(());
+    }
 
     let mut chat = agent.conversation(JsonlStorage::open("support-chat.jsonl")?);
     let mut lines = io::stdin().lock().lines();
