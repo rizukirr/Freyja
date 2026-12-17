@@ -2,6 +2,12 @@
 
 Notable changes per release. Freyja is pre-1.0, so a minor version may break.
 
+## Unreleased
+
+### Added
+
+- `freyja::testing::Eval` asks an agent a fixed set of questions and scores the answers, to measure whether a prompt, tool or model change helped. Each case takes a check: `contains`, `called`, or any function of a `Trial`, which holds the `Run` and the tool calls the model asked for. `repeat` asks each question several times, `concurrency` sets how many run at once, and `context` takes a `Cost` or a `Budget`. Printing the `EvalReport` shows the score and the answers that failed.
+
 ## 0.9.1 - 2026-12-17
 
 Benchmarks for vector search, and crates.io pages that link to the docs site.
