@@ -2,6 +2,18 @@
 
 Notable changes per release. Freyja is pre-1.0, so a minor version may break.
 
+## 0.9.1 - 2026-12-17
+
+Benchmarks for vector search, and crates.io pages that link to the docs site.
+
+### Added
+
+- Benchmarks for search: `cargo bench --bench retrieval` measures the in-memory store, plain and quantized, over 50,000 texts, and `cargo bench -p freyja-sqlx --features sqlite --bench sqlite` measures the SQLite store. Both report time per search, and the first also reports the memory the store holds.
+
+### Changed
+
+- Every crate sets `homepage` to the docs site, and the `freyja` description reads "Freyja is an open-source Rust library for LLM calls and AI agents".
+
 ## 0.9.0 - 2026-12-16
 
 Hybrid search: an `Index` searches by meaning and by words together, so an exact code or name that meaning misses is still found.
