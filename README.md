@@ -1,6 +1,10 @@
 # Freyja
 
 [![CI](https://github.com/rizukirr/Freyja/actions/workflows/ci.yml/badge.svg)](https://github.com/rizukirr/Freyja/actions/workflows/ci.yml)
+[![crates.io](https://img.shields.io/crates/v/freyja.svg)](https://crates.io/crates/freyja)
+[![docs.rs](https://img.shields.io/docsrs/freyja)](https://docs.rs/freyja)
+[![downloads](https://img.shields.io/crates/d/freyja.svg)](https://crates.io/crates/freyja)
+[![license](https://img.shields.io/crates/l/freyja.svg)](LICENSE)
 
 Build AI agents in Rust, on any model provider.
 
@@ -8,6 +12,8 @@ Build AI agents in Rust, on any model provider.
 > Under active development and **not ready for production use**. The public API will change before `1.0.0`.
 
 You write one agent. Freyja speaks OpenAI, Anthropic, Gemini and any OpenAI-compatible endpoint, such as DeepSeek, Groq, OpenRouter or Ollama, so changing vendor is changing one line.
+
+New here? [Build a customer support agent](https://rizukirr.github.io/freyja-web/docs/recipes/support-agent/) walks through a whole agent in about 120 lines: answers from help articles, order lookups, refunds a person approves, and a test that scores it.
 
 ## Quick start
 
@@ -85,12 +91,13 @@ async fn main() -> Result<(), freyja::Error> {
 | Agents | Tools from plain functions or any MCP server, parallel tool calls, guards that approve or refuse a call, pausing for a human, hooks around every call |
 | Conversations | In-memory, file, Postgres, MySQL or SQLite storage, windows and summaries that keep long chats within the context |
 | Multi-agent | One agent as another's tool, and teams that hand a conversation to each other |
-| Control | Token budgets, dollar cost limits and a stop signal, each shared by every agent in a request |
+| Control | Token budgets, dollar cost limits and a stop signal, each shared by every agent in a request, plus retries and a fallback model |
 | Retrieval | Embeddings on OpenAI and Gemini, and an index an agent can search by meaning and by words together, in memory, in SQLite or in Postgres with pgvector, filtered by metadata |
 | Output | Streaming on every provider, and structured output parsed into your own types |
-| Testing | A scripted model, record and replay of real runs, and `tracing` spans |
+| Batches | OpenAI and Anthropic batch APIs, at half the price of normal calls |
+| Testing | A scripted model, record and replay of real runs, evals that score an agent over fixed questions, and `tracing` spans |
 
-Freyja is a library, not a platform. It does not retry for you, because retrying means sleeping and the caller picks the runtime. `Error::is_retryable()` and `retry_after()` make that decision cheap.
+Freyja is a library, not a platform. It picks no async runtime, so `Retry` takes your runtime's sleep function.
 
 ## Documentation
 
