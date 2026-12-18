@@ -2,7 +2,9 @@
 
 Notable changes per release. Freyja is pre-1.0, so a minor version may break.
 
-## Unreleased
+## 0.9.4 - 2026-12-18
+
+OpenTelemetry: with the `tracing` feature, a run exports as an agent span with a span per model call and per tool call, following the GenAI semantic conventions.
 
 ### Added
 
