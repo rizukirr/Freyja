@@ -1,6 +1,6 @@
 //! `Eval` scores an agent's answers, counting errors as failures.
 
-use freyja::testing::{Eval, EvalReport, ScriptedModel, called, contains};
+use freyja::testing::{Eval, EvalReport, ScriptedModel, called, contains, contains_ignore_case};
 use freyja::{Agent, Budget, Context, Decision, Error, StopReason, tool};
 use serde_json::json;
 use std::sync::Arc;
@@ -194,4 +194,22 @@ async fn an_eval_can_be_spawned_and_runs_trials_at_once() {
 
     assert_eq!(report.total(), 4);
     assert_eq!(PEAK.load(Ordering::SeqCst), 2);
+}
+
+#[tokio::test]
+async fn contains_ignore_case_passes_whatever_the_case() {
+    let agent = Agent::new(
+        ScriptedModel::new()
+            .text("Declined by the bank")
+            .text("Declined by the bank"),
+    );
+    let report = Eval::new()
+        .case("matching case", contains("declined"))
+        .case("ignoring case", contains_ignore_case("DECLINED"))
+        .concurrency(1)
+        .run(&agent)
+        .await;
+
+    assert_eq!(report.cases[0].passed, 0);
+    assert_eq!(report.cases[1].passed, 1);
 }

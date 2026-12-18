@@ -13,6 +13,6 @@ pub(crate) mod fixtures;
 pub use cassette::Cassette;
 pub use conformance::{keyword_search_conformance, storage_conformance, vector_store_conformance};
 pub use embedder::HashEmbedder;
-pub use eval::{Eval, EvalCase, EvalReport, Trial, called, contains};
+pub use eval::{Eval, EvalCase, EvalReport, Trial, called, contains, contains_ignore_case};
 pub use recorder::Recorder;
 pub use scripted::ScriptedModel;

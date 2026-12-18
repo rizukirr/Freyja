@@ -184,6 +184,15 @@ pub fn contains(text: impl Into<String>) -> impl Fn(&Trial) -> bool + Send + Syn
     move |trial| trial.run.answer.contains(&text)
 }
 
+/// Passes when the answer contains `text`, ignoring case, so "Declined"
+/// passes a check for "declined".
+pub fn contains_ignore_case(
+    text: impl Into<String>,
+) -> impl Fn(&Trial) -> bool + Send + Sync + 'static {
+    let text = text.into().to_lowercase();
+    move |trial| trial.run.answer.to_lowercase().contains(&text)
+}
+
 /// Passes when the model asked for the tool `name` at least once, whether or
 /// not a guard let it run.
 pub fn called(name: impl Into<String>) -> impl Fn(&Trial) -> bool + Send + Sync + 'static {
