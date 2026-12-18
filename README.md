@@ -8,9 +8,6 @@
 
 Build AI agents in Rust, on any model provider.
 
-> [!WARNING]
-> Under active development and **not ready for production use**. The public API will change before `1.0.0`.
-
 You write one agent. Freyja speaks OpenAI, Anthropic, Gemini and any OpenAI-compatible endpoint, such as DeepSeek, Groq, OpenRouter or Ollama, so changing vendor is changing one line.
 
 New here? [Build a customer support agent](https://rizukirr.github.io/freyja-web/docs/recipes/support-agent/) walks through a whole agent in about 120 lines: answers from help articles, order lookups, refunds a person approves, and a test that scores it.
