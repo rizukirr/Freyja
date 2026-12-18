@@ -12,7 +12,7 @@ repository = "https://github.com/rizukirr/Freyja"
 homepage = "https://rizukirr.github.io/freyja-web/"
 documentation = "https://docs.rs/freyja"
 readme = "README.md"
-keywords = ["llm", "ai", "openai", "anthropic", "gemini"]
+keywords = ["llm", "ai", "agent", "openai", "anthropic"]
 categories = ["api-bindings", "asynchronous"]
 # Repository furniture is not part of the crate. Everything else ships,
 # including the README and tests. The docs live on the website.
