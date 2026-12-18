@@ -43,7 +43,9 @@ impl Agent {
     /// Runs `run` inside a `run` span, target `freyja`, and records the
     /// outcome on it: `stop`, `turns` and the token counts when the run
     /// returns, or `error` when it fails. Every event emitted during the run,
-    /// tool calls included, nests under the span.
+    /// tool calls included, nests under the span, and so do the `chat` and
+    /// `execute_tool` spans of `super::otel`. The OpenTelemetry fields name it
+    /// `invoke_agent`.
     #[cfg(feature = "tracing")]
     pub(crate) async fn spanned<F>(run: F) -> Result<Run, Error>
     where
@@ -52,9 +54,17 @@ impl Agent {
         use tracing::Instrument;
         use tracing::field::{Empty, debug, display};
 
+        use super::otel::{error_type, int, record_error};
+
         let span = tracing::info_span!(
             target: "freyja",
             "run",
+            otel.name = "invoke_agent",
+            otel.status_code = Empty,
+            gen_ai.operation.name = "invoke_agent",
+            gen_ai.usage.input_tokens = Empty,
+            gen_ai.usage.output_tokens = Empty,
+            "error.type" = Empty,
             stop = Empty,
             turns = Empty,
             input_tokens = Empty,
@@ -65,13 +75,17 @@ impl Agent {
         let result = run.instrument(span.clone()).await;
         match &result {
             Ok(run) => {
+                let usage = &run.usage;
+                span.record("gen_ai.usage.input_tokens", int(usage.input_tokens));
+                span.record("gen_ai.usage.output_tokens", int(usage.output_tokens));
                 span.record("stop", debug(&run.stop));
-                span.record("turns", run.turns);
-                span.record("input_tokens", run.usage.input_tokens);
-                span.record("output_tokens", run.usage.output_tokens);
-                span.record("total_tokens", run.usage.total_tokens);
+                span.record("turns", int(run.turns as u64));
+                span.record("input_tokens", int(usage.input_tokens));
+                span.record("output_tokens", int(usage.output_tokens));
+                span.record("total_tokens", int(usage.total_tokens));
             }
             Err(error) => {
+                record_error(&span, &error_type(error));
                 span.record("error", display(error));
             }
         }
@@ -165,12 +179,19 @@ impl Agent {
             }
             let started = std::time::Instant::now();
 
+            #[cfg(feature = "tracing")]
+            let span = super::otel::chat(self.model.name(), request.model.as_deref());
             let call = async {
-                match sink.as_deref_mut() {
+                let result = match sink.as_deref_mut() {
                     Some(sink) => self.stream_turn(&request, sink).await,
                     None => self.model.generate(&request).await,
-                }
+                };
+                #[cfg(feature = "tracing")]
+                super::otel::record_chat(&span, &result);
+                result
             };
+            #[cfg(feature = "tracing")]
+            let call = tracing::Instrument::instrument(call, span.clone());
             // Raced against the signal, so a cancelled request does not wait
             // for a long generation to end. The dropped call spends nothing
             // the run can count.
@@ -454,16 +475,31 @@ impl Agent {
             return (format!("stopped: {reason}"), Some(reason), None);
         }
         let started = std::time::Instant::now();
-        let (output, usage) = match self.tools.iter().find(|tool| tool.name() == name.as_str()) {
-            Some(tool) => {
-                let (result, usage) = tool.call_metered(arguments, cx).await;
-                (
-                    result.unwrap_or_else(|error| format!("error: {error}")),
-                    usage,
-                )
+        #[cfg(feature = "tracing")]
+        let span = super::otel::execute_tool(call);
+        let run = async {
+            match self.tools.iter().find(|tool| tool.name() == name.as_str()) {
+                Some(tool) => {
+                    let (result, usage) = tool.call_metered(arguments, cx).await;
+                    #[cfg(feature = "tracing")]
+                    if result.is_err() {
+                        super::otel::record_error(&span, "_OTHER");
+                    }
+                    (
+                        result.unwrap_or_else(|error| format!("error: {error}")),
+                        usage,
+                    )
+                }
+                None => {
+                    #[cfg(feature = "tracing")]
+                    super::otel::record_error(&span, "unknown_tool");
+                    (format!("error: unknown tool '{name}'"), None)
+                }
             }
-            None => (format!("error: unknown tool '{name}'"), None),
         };
+        #[cfg(feature = "tracing")]
+        let run = tracing::Instrument::instrument(run, span.clone());
+        let (output, usage) = run.await;
         let elapsed = started.elapsed();
         let stop = super::hook::first_stop(&self.hooks, |hook| {
             hook.after_tool(call, &output, elapsed, cx)
