@@ -2,7 +2,9 @@
 
 Notable changes per release. Freyja is pre-1.0, so a minor version may break.
 
-## Unreleased
+## 0.9.3 - 2026-12-18
+
+Examples for a local model and for a PDF, a case-insensitive eval check, and an `agent` keyword so the crate shows up in agent searches.
 
 ### Added
 
