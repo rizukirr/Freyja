@@ -2,6 +2,18 @@
 
 Notable changes per release. Freyja is pre-1.0, so a minor version may break.
 
+## Unreleased
+
+### Added
+
+- `freyja::testing::contains_ignore_case`, an eval check that passes when the answer contains a text in any case, so "Declined" passes a check for "declined".
+- `examples/local.rs` runs an agent with a tool on a model on your own machine, with no API key. It uses Ollama by default, and `LOCAL_BASE_URL` and `LOCAL_MODEL` point it at another OpenAI-compatible server.
+- `examples/ask_pdf.rs` holds a conversation about one PDF, as in the "Chat with a PDF" recipe.
+
+### Changed
+
+- The crate keyword `gemini` is now `agent`.
+
 ## 0.9.2 - 2026-12-17
 
 Evals: score an agent's answers over a fixed set of questions, and see whether a change made it better.
