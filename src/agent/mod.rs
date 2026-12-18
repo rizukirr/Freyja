@@ -5,6 +5,8 @@ mod cancel;
 mod conversation;
 mod cost;
 mod hook;
+#[cfg(feature = "tracing")]
+mod otel;
 pub(crate) mod repair;
 mod run;
 mod team;

@@ -2,6 +2,16 @@
 
 Notable changes per release. Freyja is pre-1.0, so a minor version may break.
 
+## Unreleased
+
+### Added
+
+- With the `tracing` feature, each model call runs in a `chat` span and each tool call in an `execute_tool` span, under the run's span. The spans follow OpenTelemetry's semantic conventions for generative AI, so with `tracing-opentelemetry` a backend shows a run as a tree named `invoke_agent`, `chat {model}` and `execute_tool {tool}`, with `gen_ai.*` attributes for the provider, the models, the token usage and the tool. A failed call sets the span's status to error and `error.type`. Message text and tool arguments are never put on a span.
+
+### Changed
+
+- The run span records `turns` and its token counts as `i64`, so `tracing-opentelemetry` exports them as numbers instead of strings.
+
 ## 0.9.3 - 2026-12-18
 
 Examples for a local model and for a PDF, a case-insensitive eval check, and an `agent` keyword so the crate shows up in agent searches.
