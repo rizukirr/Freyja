@@ -676,7 +676,7 @@ async fn a_slow_save_is_not_counted_as_model_time() {
 - Modify: `src/agent/conversation.rs` (`resume_run`, the docs of `resume` and `unfinished`, and the free functions at the end)
 - Modify: `tests/resume.rs`
 
-- [ ] Step 1: Add to `tests/resume.rs`, with `HeuristicCounter` and `Window` added to the `use freyja::{...}` list:
+- [x] Step 1: Add to `tests/resume.rs`, with `HeuristicCounter` and `Window` added to the `use freyja::{...}` list:
 
 ```rust
 /// Runs three tool turns, fails, resumes, and returns the roles of the
@@ -716,8 +716,8 @@ async fn a_window_cannot_drop_the_message_a_resumed_run_began_with() {
 }
 ```
 
-- [ ] Step 2: Run `cargo test --test resume` and see the new test fail.
-- [ ] Step 3: In `src/agent/conversation.rs`, add above `unanswered`:
+- [x] Step 2: Run `cargo test --test resume` and see the new test fail.
+- [x] Step 3: In `src/agent/conversation.rs`, add above `unanswered`:
 
 ```rust
 /// Puts the message that began the run back into `history` when the memory
@@ -746,6 +746,6 @@ In `resume_run`, inside the async block, replace `let mut history = self.recall(
             keep_task(&mut history, task);
 ```
 
-- [ ] Step 4: In the docs of `resume`, rewrap the over-long line so every line of the paragraph is at most 80 columns, and add the sentence `The agent's memory applies, but the message that began the run is always sent.` In the docs of `unfinished`, add after the sentence about the last stored message: `A message whose first model call failed was never stored, so it is not what this reports on.`
-- [ ] Step 5: Run `cargo fmt --all`, then every command of this task's verify clause.
-- [ ] Step 6: Commit as `Keep the message that began a run when it resumes`.
+- [x] Step 4: In the docs of `resume`, rewrap the over-long line so every line of the paragraph is at most 80 columns, and add the sentence `The agent's memory applies, but the message that began the run is always sent.` In the docs of `unfinished`, add after the sentence about the last stored message: `A message whose first model call failed was never stored, so it is not what this reports on.`
+- [x] Step 5: Run `cargo fmt --all`, then every command of this task's verify clause.
+- [x] Step 6: Commit as `Keep the message that began a run when it resumes`.
