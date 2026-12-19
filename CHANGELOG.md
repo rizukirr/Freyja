@@ -8,6 +8,7 @@ Notable changes per release. Freyja is pre-1.0, so a minor version may break.
 
 - `Conversation::resume` continues any unfinished run from its last saved step, not only one with tool calls waiting: a run whose model call failed, whose process died, or that stopped at its turn limit or budget. Finished tools are not run again.
 - `Conversation::unfinished` says whether there is a run to continue, for a program that restarts over the same storage.
+- `Agent::tool_output_limit` sends the model at most so many bytes of each tool output, as its start and its end around a note saying how much is missing. `Agent::old_tool_output_limit` does the same for output older than the newest few turns that ran tools. Both apply to every request of a run, both are off unless set, and storage keeps the whole output.
 
 ### Changed
 

@@ -9,6 +9,7 @@ mod hook;
 mod otel;
 pub(crate) mod repair;
 mod run;
+mod shorten;
 mod team;
 mod tool;
 #[cfg(feature = "tracing")]
@@ -55,6 +56,7 @@ pub struct Agent {
     system: Option<String>,
     memory: Option<Arc<dyn crate::Memory>>,
     token_budget: Option<u64>,
+    output_limits: shorten::Limits,
     /// The members a team lets this agent hand the conversation to.
     pub(crate) transfers: Vec<String>,
 }
@@ -144,7 +146,8 @@ pub enum AgentEvent {
         id: String,
         /// The tool that ran.
         name: String,
-        /// What the model will read.
+        /// The whole output, even where [`Agent::tool_output_limit`] or
+        /// [`Agent::old_tool_output_limit`] sends the model less of it.
         output: String,
     },
     /// A team member handed the conversation to another, which is about to
@@ -249,6 +252,7 @@ impl Agent {
             system: None,
             memory: None,
             token_budget: None,
+            output_limits: shorten::Limits::default(),
             transfers: Vec::new(),
         }
     }
@@ -400,6 +404,48 @@ impl Agent {
     /// the run.
     pub fn token_budget(mut self, tokens: u64) -> Self {
         self.token_budget = Some(tokens);
+        self
+    }
+
+    /// Sends the model at most `bytes` of each tool output.
+    ///
+    /// A longer output is sent as its start and its end around a note saying
+    /// how many bytes are missing, so one large result cannot fill the
+    /// context. The note comes on top of `bytes`, and an output it would make
+    /// no shorter is sent whole. English text runs at about four bytes a
+    /// token. Unset, every output is sent whole.
+    ///
+    /// Only what the model sees is shortened. Storage, [`crate::Hook`]s that
+    /// watch tools and [`AgentEvent::ToolResult`] get the whole output, and a
+    /// [`crate::Memory`] is given it too.
+    ///
+    /// ```no_run
+    /// # fn build(client: freyja::Client) -> freyja::Agent {
+    /// freyja::Agent::new(client)
+    ///     .max_turns(100)
+    ///     .tool_output_limit(40_000)
+    ///     .old_tool_output_limit(5, 1_000)
+    /// # }
+    /// ```
+    pub fn tool_output_limit(mut self, bytes: usize) -> Self {
+        self.output_limits.every = Some(bytes);
+        self
+    }
+
+    /// Sends the model at most `bytes` of each old tool output, shortened as
+    /// [`Agent::tool_output_limit`] does.
+    ///
+    /// An output is old once `keep` later turns ran tools, where a turn is one
+    /// model reply and the results of every tool it asked for. The newest
+    /// turn's output is never old, even with a `keep` of 0, since the model
+    /// has not read it yet. With `bytes` of 0 only the note is sent. With both
+    /// limits set, the smaller one applies to an old output.
+    ///
+    /// Each turn makes one more turn's output old, which changes the request
+    /// from that point on. A provider's prompt cache still serves everything
+    /// before it, and the `keep` newest turns are read again at full price.
+    pub fn old_tool_output_limit(mut self, keep: usize, bytes: usize) -> Self {
+        self.output_limits.old = Some((keep, bytes));
         self
     }
 

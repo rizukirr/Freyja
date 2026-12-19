@@ -112,7 +112,7 @@ impl Agent {
         result
     }
 
-    /// Runs the tool loop over `messages`, saving each step as it finishes.
+    /// Runs the tool loop over `transcript`, saving each step as it finishes.
     ///
     /// Crate-private: the public way in is [`crate::Conversation::send`]. A
     /// step is one model reply, or the results of the tools one reply asked
@@ -123,6 +123,9 @@ impl Agent {
     /// `ToolChoice::Required` is sent on the first turn only and downgraded to
     /// `ToolChoice::Auto` afterwards. Left in place it would force a tool call
     /// every round, and the model could never produce a final answer.
+    ///
+    /// Each request holds `transcript` with its tool output shortened to the
+    /// agent's limits. `steps` saves the output whole.
     ///
     /// `cx` is handed to every tool call and is never sent to the model.
     ///
@@ -136,7 +139,7 @@ impl Agent {
     /// call, so `Required` is sent as `Auto` from the first request.
     pub(crate) async fn run_inner(
         &self,
-        messages: Vec<Message>,
+        mut transcript: Vec<Message>,
         mut steps: Steps<'_>,
         cx: &Context,
         mut sink: Option<&mut (dyn FnMut(AgentEvent) + Send + '_)>,
@@ -147,7 +150,6 @@ impl Agent {
         if resumed && request.tool_choice == Some(ToolChoice::Required) {
             request.tool_choice = Some(ToolChoice::Auto);
         }
-        request.messages = messages;
         request.tools = self.definitions.clone();
 
         let mut usage = spent;
@@ -156,32 +158,22 @@ impl Agent {
         let mut turns = 0usize;
 
         for turn in 0..self.max_turns {
-            // Prepended to the transcript and taken off again, rather than
-            // swapped for a copy carrying it. The copy was a deep clone of
-            // every message on every turn, and this moves the same pointers
-            // twice instead.
-            //
-            // Taken off whether the request succeeded or failed, so no path
-            // hands the caller a vector with the instruction in it. Nothing
-            // returns between the two, which is what makes that true.
-            if let Some(system) = &self.system {
-                request
-                    .messages
-                    .insert(0, Message::text(crate::Role::System, system.clone()));
-            }
+            // Built anew from the whole transcript for every request. A message
+            // shares its content, so this copies pointers, and text only where
+            // an output is shortened.
+            request.messages = self
+                .system
+                .iter()
+                .map(|system| Message::text(crate::Role::System, system.clone()))
+                .chain(super::shorten::visible(&transcript, self.output_limits))
+                .collect();
 
             if shared_spent(cx) {
-                if self.system.is_some() {
-                    request.messages.remove(0);
-                }
                 stop = StopReason::OverBudget;
                 break;
             }
 
             if let Some(reason) = cx.get::<Cancel>().and_then(Cancel::reason) {
-                if self.system.is_some() {
-                    request.messages.remove(0);
-                }
                 stop = StopReason::Stopped(reason);
                 break;
             }
@@ -189,9 +181,6 @@ impl Agent {
             if let Some(reason) =
                 super::hook::first_stop(&self.hooks, |hook| hook.before_model(&request, cx))
             {
-                if self.system.is_some() {
-                    request.messages.remove(0);
-                }
                 stop = StopReason::Stopped(reason);
                 break;
             }
@@ -232,10 +221,6 @@ impl Agent {
                 None => Some(call.await),
             };
 
-            if self.system.is_some() {
-                request.messages.remove(0);
-            }
-
             let response = match response {
                 None => break,
                 Some(Ok(response)) => response,
@@ -262,7 +247,7 @@ impl Agent {
             // Saved before the hooks and the tools, so a run that dies from
             // here on leaves the reply in storage and its calls waiting.
             let reply = response.to_message();
-            request.messages.push(reply.clone());
+            transcript.push(reply.clone());
             steps.unsaved.push(reply);
             self.save(&mut steps).await?;
 
@@ -336,7 +321,7 @@ impl Agent {
             let (results, tool_stop) = self
                 .run_calls(&calls, denials, cx, &mut usage, sink.as_deref_mut())
                 .await;
-            request.messages.extend(results.iter().cloned());
+            transcript.extend(results.iter().cloned());
             steps.unsaved.extend(results);
             self.save(&mut steps).await?;
             if let Some(reason) = tool_stop {
