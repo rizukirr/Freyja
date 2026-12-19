@@ -471,7 +471,8 @@ impl<S: Storage> Conversation<S> {
     /// [`Conversation::resume`] has something to continue.
     ///
     /// True when the last stored message is a user's, is a tool's result, or
-    /// is a model turn with calls still waiting. A program that restarts asks
+    /// is a model turn with calls still waiting. A message whose first model
+    /// call failed was never stored, so it is not what this reports on. A program that restarts asks
     /// this to pick up where it died:
     ///
     /// ```no_run
@@ -501,13 +502,15 @@ impl<S: Storage> Conversation<S> {
     /// its turn limit or budget. With calls waiting it settles them first, and
     /// with none waiting it goes straight to the model and never calls
     /// `decide`. `decide` is asked about each call of
-    /// [`Conversation::pending`] that the guard does not deny. `Allow` runs it, `Deny` tells the model why not,
-    /// and `Ask` for any call leaves everything waiting: nothing runs and the
-    /// run returns [`crate::StopReason::Paused`]. The results are saved before
+    /// [`Conversation::pending`] that the guard does not deny. `Allow` runs
+    /// it, `Deny` tells the model why not, and `Ask` for any call leaves
+    /// everything waiting: nothing runs and the run returns
+    /// [`crate::StopReason::Paused`]. The results are saved before
     /// the model is called again, so a call that ran is not run twice when
     /// that request fails. A process that dies while a tool runs can still
     /// run it again on the next resume, so a tool with a side effect should be
-    /// safe to repeat.
+    /// safe to repeat. The agent's memory applies, but the message that began
+    /// the run is always sent.
     ///
     /// This is a new run, with its own turn limit and token budget.
     /// Sending a new message instead abandons the waiting calls.
@@ -631,7 +634,12 @@ impl<S: Storage> Conversation<S> {
                 .load()
                 .await
                 .map_err(|error| self.agent.storage_error(format!("storage load: {error}")))?;
+            let task = stored
+                .iter()
+                .rfind(|message| message.role == Role::User)
+                .cloned();
             let mut history = self.recall(stored).await?;
+            keep_task(&mut history, task);
             super::repair::repair(&mut history);
             let steps = Steps {
                 storage: &mut self.storage,
@@ -835,6 +843,20 @@ fn already_called(stored: &[Message], active: Option<&str>) -> bool {
             matches!(content, InputContent::ToolResult { output, .. }
                 if Some(output) == handed.as_ref())
         })
+}
+
+/// Puts the message that began the run back into `history` when the memory
+/// left it out, ahead of the steps it kept. A send never loses it, since the
+/// memory sees only what came before.
+fn keep_task(history: &mut Vec<Message>, task: Option<Message>) {
+    let Some(task) = task.filter(|task| !history.contains(task)) else {
+        return;
+    };
+    let at = history
+        .iter()
+        .position(|message| message.role == Role::Assistant)
+        .unwrap_or(history.len());
+    history.insert(at, task);
 }
 
 /// The calls of the last model turn that have no result yet.

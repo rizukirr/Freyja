@@ -2,9 +2,9 @@
 
 use freyja::testing::ScriptedModel;
 use freyja::{
-    Agent, Budget, Context, Decision, Error, Flow, GenerateResponse, Hook, InMemoryStorage,
-    InputContent, JsonlStorage, Message, Role, StopReason, Storage, StorageFuture, Team, Tool,
-    ToolChoice, ToolDefinition, ToolFuture,
+    Agent, Budget, Context, Decision, Error, Flow, GenerateResponse, HeuristicCounter, Hook,
+    InMemoryStorage, InputContent, JsonlStorage, Message, Role, StopReason, Storage, StorageFuture,
+    Team, Tool, ToolChoice, ToolDefinition, ToolFuture, Window,
 };
 use serde_json::json;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -362,4 +362,40 @@ async fn a_slow_save_is_not_counted_as_model_time() {
         .unwrap();
 
     assert!(*took.lock().unwrap() < std::time::Duration::from_millis(200));
+}
+
+/// Runs three tool turns, fails, resumes, and returns the roles of the
+/// request the resume made.
+async fn resumed_roles(memory: Window) -> Vec<Role> {
+    let model = Arc::new(
+        ScriptedModel::new()
+            .tool_call("act", json!({}))
+            .tool_call("act", json!({}))
+            .tool_call("act", json!({}))
+            .error(down())
+            .text("finished"),
+    );
+    let agent = Agent::new(model.clone())
+        .tool(Act::default())
+        .memory(memory);
+    let mut chat = agent.conversation(InMemoryStorage::new());
+    assert!(chat.send("the task").await.is_err());
+
+    chat.resume(|_| Decision::Allow).await.unwrap();
+
+    let sent = model.requests().pop().expect("a request").messages;
+    let task = Message::text(Role::User, "the task");
+    assert_eq!(sent.iter().filter(|message| **message == task).count(), 1);
+    sent.iter().map(|message| message.role).collect()
+}
+
+#[tokio::test]
+async fn a_window_cannot_drop_the_message_a_resumed_run_began_with() {
+    let one_step = [Role::User, Role::Assistant, Role::Tool];
+    assert_eq!(resumed_roles(Window::last(1)).await, one_step);
+    assert_eq!(
+        resumed_roles(Window::tokens(0, HeuristicCounter)).await,
+        one_step
+    );
+    assert_eq!(resumed_roles(Window::last(20)).await.len(), 7);
 }
