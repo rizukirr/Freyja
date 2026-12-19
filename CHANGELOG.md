@@ -2,7 +2,9 @@
 
 Notable changes per release. Freyja is pre-1.0, so a minor version may break.
 
-## Unreleased
+## 0.10.0 - 2026-12-20
+
+Long-running agents: a run saves each step as it finishes and can continue after a failure, large and old tool output is shortened, older steps are summarized before the context fills up, and a running agent takes messages. Two behaviors changed, described below.
 
 ### Added
 
