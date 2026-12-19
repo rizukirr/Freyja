@@ -10,6 +10,7 @@ mod otel;
 pub(crate) mod repair;
 mod run;
 mod shorten;
+mod summary;
 mod team;
 mod tool;
 #[cfg(feature = "tracing")]
@@ -57,6 +58,7 @@ pub struct Agent {
     memory: Option<Arc<dyn crate::Memory>>,
     token_budget: Option<u64>,
     output_limits: shorten::Limits,
+    summarize: Option<summary::Setting>,
     /// The members a team lets this agent hand the conversation to.
     pub(crate) transfers: Vec<String>,
 }
@@ -253,6 +255,7 @@ impl Agent {
             memory: None,
             token_budget: None,
             output_limits: shorten::Limits::default(),
+            summarize: None,
             transfers: Vec::new(),
         }
     }
@@ -446,6 +449,49 @@ impl Agent {
     /// before it, and the `keep` newest turns are read again at full price.
     pub fn old_tool_output_limit(mut self, keep: usize, bytes: usize) -> Self {
         self.output_limits.old = Some((keep, bytes));
+        self
+    }
+
+    /// Summarizes the older steps of a run once its next request would reach
+    /// `tokens`, so a long run does not fill the model's context.
+    ///
+    /// Checked before every model call. The size is what the provider
+    /// reported for the last call plus an estimate of what was added since,
+    /// and an estimate alone before the first reply. Set `tokens` below the
+    /// model's context limit by at least one reply and one turn's tool
+    /// output, such as 150,000 for a limit of 200,000, and well above what the
+    /// system instruction and the tool definitions take.
+    ///
+    /// The request then holds one summary in place of the older steps. The
+    /// system instruction, `System` and `Developer` messages, the latest user
+    /// message and the newest steps, about half of `tokens`, are sent as they
+    /// are. The next summary is made from this one and the steps since.
+    ///
+    /// Each summary is one extra model call by `summarizer`, which can use a
+    /// cheaper model. Its tokens count in [`Run::usage`] and against every
+    /// budget, and [`crate::Hook`]s do not see it. If it fails, the request is
+    /// sent unsummarized and a summary is tried again before the next one.
+    ///
+    /// Storage keeps every step whole. The summary is kept in the
+    /// conversation's state, so a later send or [`Conversation::resume`] uses
+    /// it instead of sending everything again, provided the storage returns
+    /// the whole conversation. With an [`Agent::memory`] set, the memory
+    /// decides what a run starts from, and a summary made here lasts for that
+    /// run.
+    ///
+    /// ```no_run
+    /// # fn build(client: freyja::Client) -> freyja::Agent {
+    /// use freyja::{Agent, Summarizer};
+    ///
+    /// let summarizer = Summarizer::new(client.clone()).model("a-cheaper-model");
+    /// Agent::new(client)
+    ///     .max_turns(200)
+    ///     .tool_output_limit(40_000)
+    ///     .summarize_at(150_000, summarizer)
+    /// # }
+    /// ```
+    pub fn summarize_at(mut self, tokens: u64, summarizer: crate::Summarizer) -> Self {
+        self.summarize = Some(summary::Setting { tokens, summarizer });
         self
     }
 
