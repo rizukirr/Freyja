@@ -1,7 +1,7 @@
 ---
 title: tool-start-and-finish-events
 date: 2026-12-19
-status: draft
+status: approved
 ---
 
 # tool-start-and-finish-events: Design
