@@ -20,7 +20,7 @@
 - Create: `tests/tool_events.rs`
 - Modify: `src/agent/mod.rs`, `src/agent/run.rs`, `src/agent/conversation.rs`, `CHANGELOG.md`, at the lines the diff in step 3 names
 
-- [ ] Step 1: Create `tests/tool_events.rs`:
+- [x] Step 1: Create `tests/tool_events.rs`:
 
 ```rust
 //! What a streaming caller hears about each tool call, and when.
@@ -249,8 +249,8 @@ async fn a_resumed_call_is_reported_the_same_way() {
 }
 ```
 
-- [ ] Step 2: Run `cargo test --all-features --test tool_events`. It fails to compile, because `AgentEvent::ToolStart` does not exist.
-- [ ] Step 3: Apply this diff with `git apply`:
+- [x] Step 2: Run `cargo test --all-features --test tool_events`. It fails to compile, because `AgentEvent::ToolStart` does not exist.
+- [x] Step 3: Apply this diff with `git apply`:
 
 ```diff
 diff --git a/CHANGELOG.md b/CHANGELOG.md
@@ -465,5 +465,5 @@ index 01cbaf9..e628c4c 100644
                      if result.is_err() {
 ```
 
-- [ ] Step 4: Run every command of the verify clause.
-- [ ] Step 5: Commit the files above with the message `Send an event when each tool starts and when it finishes`
+- [x] Step 4: Run every command of the verify clause.
+- [x] Step 5: Commit the files above with the message `Send an event when each tool starts and when it finishes`
