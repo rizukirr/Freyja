@@ -1,5 +1,6 @@
 //! One conversation, and the storage holding it.
 
+use super::run::Steps;
 use crate::{
     Agent, AgentEvent, Context, Decision, Error, InputContent, Message, Role, Run, StopReason,
     Storage, ToolCall, Usage,
@@ -249,20 +250,19 @@ impl<S: Storage> Conversation<S> {
                 .map_err(|error| self.agent.storage_error(format!("storage load: {error}")))?;
             let mut history = self.recall(stored).await?;
             super::repair::repair(&mut history);
-            let before = history.len();
-            let zero = Usage::default();
+            let steps = Steps {
+                storage: &mut self.storage,
+                unsaved: Vec::new(),
+            };
             run = Agent::spanned(self.agent.run_inner(
-                &mut history,
+                history,
+                steps,
                 cx,
                 sink.as_deref_mut(),
-                zero,
+                Usage::default(),
                 false,
             ))
             .await?;
-            self.storage
-                .append(history.split_off(before))
-                .await
-                .map_err(|error| self.agent.storage_error(format!("storage append: {error}")))?;
             usage += run.usage;
             turns += run.turns;
         }
@@ -409,10 +409,16 @@ impl<S: Storage> Conversation<S> {
     ///
     /// Adds one turn and runs the loop, once awaited.
     ///
-    /// Loads from storage, repairs the transcript, appends the turn, runs the
-    /// loop, then writes the new turns back. Storage is written last, so a
-    /// failed run records nothing. Trimming is the backend's business and has
-    /// already happened inside `load`.
+    /// Loads from storage, repairs the transcript, appends the turn and runs
+    /// the loop. Each step is saved as it finishes: your message with the
+    /// model's first reply, then every later reply, and the results of the
+    /// tools each reply asked for. A run whose first model call fails stores
+    /// nothing, so send the message again. One that fails later, or whose
+    /// process dies, leaves its finished steps in storage, and sending the
+    /// message again would repeat it.
+    ///
+    /// Trimming is the backend's business and has already happened inside
+    /// `load`.
     ///
     /// [`Sending::context`] hands every tool call a [`Context`], and
     /// [`Sending::stream`] streams every request:
@@ -557,52 +563,48 @@ impl<S: Storage> Conversation<S> {
         }
 
         let transfer = self.agent.transfer_target(&calls, &denials);
-        let first = Agent::spanned(async {
-            let (results, tool_stop) = self
-                .agent
-                .run_calls(&calls, denials, cx, &mut usage, sink.as_deref_mut())
-                .await;
-            self.storage
-                .append(results)
-                .await
-                .map_err(|error| self.agent.storage_error(format!("storage append: {error}")))?;
-            let stopped = |stop| Run {
-                answer: String::new(),
-                stop,
-                usage,
-                turns: 0,
-                agent: None,
-                endpoint: self.agent.endpoint(),
-            };
-            if let Some(reason) = tool_stop {
-                return Ok(stopped(StopReason::Stopped(reason)));
-            }
-            if self.agent.over_budget(usage.total_tokens, cx) {
-                return Ok(stopped(StopReason::OverBudget));
-            }
-            if let Some(to) = transfer {
-                return Ok(stopped(StopReason::HandedOff(to)));
-            }
+        let first =
+            Agent::spanned(async {
+                let (results, tool_stop) = self
+                    .agent
+                    .run_calls(&calls, denials, cx, &mut usage, sink.as_deref_mut())
+                    .await;
+                self.storage.append(results).await.map_err(|error| {
+                    self.agent.storage_error(format!("storage append: {error}"))
+                })?;
+                let stopped = |stop| Run {
+                    answer: String::new(),
+                    stop,
+                    usage,
+                    turns: 0,
+                    agent: None,
+                    endpoint: self.agent.endpoint(),
+                };
+                if let Some(reason) = tool_stop {
+                    return Ok(stopped(StopReason::Stopped(reason)));
+                }
+                if self.agent.over_budget(usage.total_tokens, cx) {
+                    return Ok(stopped(StopReason::OverBudget));
+                }
+                if let Some(to) = transfer {
+                    return Ok(stopped(StopReason::HandedOff(to)));
+                }
 
-            let stored = self
-                .storage
-                .load()
-                .await
-                .map_err(|error| self.agent.storage_error(format!("storage load: {error}")))?;
-            let mut history = self.recall(stored).await?;
-            super::repair::repair(&mut history);
-            let before = history.len();
-            let run = self
-                .agent
-                .run_inner(&mut history, cx, sink.as_deref_mut(), usage, true)
-                .await?;
-            self.storage
-                .append(history.split_off(before))
-                .await
-                .map_err(|error| self.agent.storage_error(format!("storage append: {error}")))?;
-            Ok(run)
-        })
-        .await?;
+                let stored =
+                    self.storage.load().await.map_err(|error| {
+                        self.agent.storage_error(format!("storage load: {error}"))
+                    })?;
+                let mut history = self.recall(stored).await?;
+                super::repair::repair(&mut history);
+                let steps = Steps {
+                    storage: &mut self.storage,
+                    unsaved: Vec::new(),
+                };
+                self.agent
+                    .run_inner(history, steps, cx, sink.as_deref_mut(), usage, true)
+                    .await
+            })
+            .await?;
         self.hand_off(first, active, cx, sink).await
     }
 
@@ -635,9 +637,8 @@ impl<S: Storage> Conversation<S> {
         cx: &Context,
         mut sink: Option<&mut (dyn FnMut(AgentEvent) + Send + '_)>,
     ) -> Result<Run, Error> {
-        // `turn` is held rather than pushed and forgotten: the append boundary
-        // below cannot be an index into `history`, because `repair` may remove
-        // messages before it and shift everything after.
+        // `turn` is held rather than pushed and forgotten: it is compared with
+        // what `repair` left, and then saved with the first reply.
         let stored = self
             .storage
             .load()
@@ -714,25 +715,19 @@ impl<S: Storage> Conversation<S> {
                 .storage_error(format!("this turn cannot be sent: {detail}")));
         }
 
-        let before = history.len();
-
-        let run = self
-            .agent
-            .run_loop(&mut history, cx, sink.as_deref_mut())
-            .await?;
-
         // The caller's turn is recorded whether or not `repair` kept it in the
         // request. `repair` never writes back, so content it drops from a
         // loaded transcript stays in storage and is dropped again next time,
         // and the caller's turn follows the same rule. Discarding it would
         // return `Ok` while the message existed nowhere.
-        let mut new = vec![turn];
-        new.extend(history.split_off(before));
-
-        self.storage
-            .append(new)
-            .await
-            .map_err(|error| self.agent.storage_error(format!("storage append: {error}")))?;
+        let steps = Steps {
+            storage: &mut self.storage,
+            unsaved: vec![turn],
+        };
+        let run = self
+            .agent
+            .run_loop(history, steps, cx, sink.as_deref_mut())
+            .await?;
 
         self.hand_off(run, active, cx, sink).await
     }

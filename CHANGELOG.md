@@ -2,6 +2,12 @@
 
 Notable changes per release. Freyja is pre-1.0, so a minor version may break.
 
+## Unreleased
+
+### Changed
+
+- A run saves each step to storage as it finishes: each model reply before its tools run, and each turn's tool results before the next model call. A run that fails after its first model call, or whose process dies, used to store nothing and now keeps every finished step. Sending the same message again after such a failure repeats it.
+
 ## 0.9.4 - 2026-12-18
 
 OpenTelemetry: with the `tracing` feature, a run exports as an agent span with a span per model call and per tool call, following the GenAI semantic conventions.
