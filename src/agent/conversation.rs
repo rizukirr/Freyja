@@ -252,6 +252,7 @@ impl<S: Storage> Conversation<S> {
             super::repair::repair(&mut history);
             let steps = Steps {
                 storage: &mut self.storage,
+                cache: &mut self.cache,
                 unsaved: Vec::new(),
             };
             run = Agent::spanned(self.agent.run_inner(
@@ -643,6 +644,7 @@ impl<S: Storage> Conversation<S> {
             super::repair::repair(&mut history);
             let steps = Steps {
                 storage: &mut self.storage,
+                cache: &mut self.cache,
                 unsaved: Vec::new(),
             };
             self.agent
@@ -767,6 +769,7 @@ impl<S: Storage> Conversation<S> {
         // return `Ok` while the message existed nowhere.
         let steps = Steps {
             storage: &mut self.storage,
+            cache: &mut self.cache,
             unsaved: vec![turn],
         };
         let run = self

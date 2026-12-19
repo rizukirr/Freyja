@@ -2,7 +2,9 @@
 
 use std::sync::Arc;
 
-use crate::{Error, GenerateRequest, InputContent, Message, ResponseStatus, Role};
+use crate::{
+    Error, GenerateRequest, GenerateResponse, InputContent, Message, ResponseStatus, Role,
+};
 
 /// The instruction sent when no prompt is given.
 ///
@@ -33,8 +35,8 @@ a later turn replaced. Reply with the list only.";
 /// ```
 #[derive(Clone)]
 pub struct Summarizer {
-    model: Arc<dyn crate::Model>,
-    model_id: Option<String>,
+    pub(crate) model: Arc<dyn crate::Model>,
+    pub(crate) model_id: Option<String>,
     prompt: String,
     max_tokens: Option<u32>,
 }
@@ -103,6 +105,12 @@ impl Summarizer {
     /// Whatever [`Model::generate`](crate::Model::generate) returns, and [`Error::InvalidResponse`]
     /// when the model stops before finishing or finishes with no text.
     pub async fn summarize(&self, messages: &[Message]) -> Result<String, Error> {
+        self.read(&self.respond(messages).await?)
+    }
+
+    /// The whole response to a request to summarize `messages`, so a caller
+    /// can count its usage whether or not [`Summarizer::read`] accepts it.
+    pub(crate) async fn respond(&self, messages: &[Message]) -> Result<GenerateResponse, Error> {
         let mut request = GenerateRequest::new()
             .message(Message::text(Role::System, self.prompt.as_str()))
             .message(Message::text(Role::User, render(messages)));
@@ -113,7 +121,11 @@ impl Summarizer {
             request = request.max_tokens(limit);
         }
 
-        let response = self.model.generate(&request).await?;
+        self.model.generate(&request).await
+    }
+
+    /// The summary in `response`, or why it cannot serve as one.
+    pub(crate) fn read(&self, response: &GenerateResponse) -> Result<String, Error> {
         if response.status != ResponseStatus::Completed {
             return Err(self.unusable(format!("summary unfinished: {:?}", response.status)));
         }

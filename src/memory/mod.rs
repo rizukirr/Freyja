@@ -7,6 +7,7 @@ mod window;
 
 pub use counter::{HeuristicCounter, TokenCounter};
 pub use summarize::Summarizer;
+pub(crate) use window::SUMMARY_PREFIX;
 pub use window::{Summarize, Window, window_by_groups, window_by_tokens};
 
 use crate::{Message, Storage, StorageError};

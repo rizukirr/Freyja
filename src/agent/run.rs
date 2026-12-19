@@ -1,9 +1,12 @@
+use super::summary::{self, Summary};
 use super::{Agent, AgentEvent, Budget, Cancel, Cost, Decision, Run, StopReason, ToolCall};
 use crate::{
     Context, Error, GenerateRequest, GenerateResponse, Message, OutputContent, ResponseStatus,
-    Storage, ToolChoice, Usage,
+    State, Storage, ToolChoice, Usage,
 };
 use futures_util::StreamExt;
+use serde_json::Value;
+use std::collections::HashMap;
 use std::future::Future;
 
 /// How many tool calls one turn may run at once.
@@ -22,6 +25,8 @@ const MAX_CONCURRENT_TOOL_CALLS: usize = 8;
 /// Where a run saves its steps as they finish.
 pub(crate) struct Steps<'s> {
     pub(crate) storage: &'s mut dyn Storage,
+    /// The conversation's state, where `storage` keeps none.
+    pub(crate) cache: &'s mut HashMap<String, Value>,
     /// Messages the run sends that `storage` does not hold yet, oldest first.
     pub(crate) unsaved: Vec<Message>,
 }
@@ -49,6 +54,67 @@ impl Agent {
             .append(core::mem::take(&mut steps.unsaved))
             .await
             .map_err(|error| self.storage_error(format!("storage append: {error}")))
+    }
+
+    /// The summary an earlier run saved, when this agent summarizes and no
+    /// memory changed which messages `transcript` starts with.
+    async fn saved_summary(
+        &self,
+        transcript: &[Message],
+        steps: &mut Steps<'_>,
+    ) -> Option<Summary> {
+        if self.summarize.is_none() || self.memory.is_some() {
+            return None;
+        }
+        let mut state = State::cached(&mut *steps.storage, &mut *steps.cache);
+        let value = state.get(summary::KEY).await.ok().flatten()?;
+        serde_json::from_value::<Summary>(value)
+            .ok()
+            .filter(|summary| summary.fits(transcript))
+    }
+
+    /// Makes `summary` cover the first `covers` of `messages`, with one model
+    /// call. A call that fails leaves it as it was. `Err` holds the reason the
+    /// run was cancelled meanwhile.
+    async fn summarize(
+        &self,
+        messages: &[Message],
+        covers: usize,
+        summary: &mut Option<Summary>,
+        steps: &mut Steps<'_>,
+        cx: &Context,
+        usage: &mut Usage,
+    ) -> Result<(), String> {
+        let Some(summary::Setting { summarizer, .. }) = &self.summarize else {
+            return Ok(());
+        };
+        let older = summary::older(messages, summary.as_ref(), covers);
+        let call = summarizer.respond(&older);
+        #[cfg(feature = "tracing")]
+        let call = async {
+            let span = super::otel::chat(summarizer.model.name(), summarizer.model_id.as_deref());
+            let result = tracing::Instrument::instrument(call, span.clone()).await;
+            super::otel::record_chat(&span, &result);
+            result
+        };
+        let Ok(response) = unless_cancelled(call, cx).await? else {
+            return Ok(());
+        };
+        charge(&response, usage, cx);
+        let Ok(text) = summarizer.read(&response) else {
+            return Ok(());
+        };
+        let made = Summary { covers, text };
+        if self.memory.is_none()
+            && let Ok(value) = serde_json::to_value(&made)
+        {
+            // One that fails to save is made again by a later run, which
+            // costs a call and loses nothing.
+            let mut state = State::cached(&mut *steps.storage, &mut *steps.cache);
+            let _ = state.set(summary::KEY, value).await;
+        }
+        *summary = Some(made);
+        Ok(())
     }
 
     /// Runs `run` as it is.
@@ -125,7 +191,8 @@ impl Agent {
     /// every round, and the model could never produce a final answer.
     ///
     /// Each request holds `transcript` with its tool output shortened to the
-    /// agent's limits. `steps` saves the output whole.
+    /// agent's limits, and its older steps replaced by a summary once the
+    /// agent made one. `steps` saves every step whole.
     ///
     /// `cx` is handed to every tool call and is never sent to the model.
     ///
@@ -157,17 +224,16 @@ impl Agent {
         let mut stop = StopReason::MaxTurns;
         let mut turns = 0usize;
 
-        for turn in 0..self.max_turns {
-            // Built anew from the whole transcript for every request. A message
-            // shares its content, so this copies pointers, and text only where
-            // an output is shortened.
-            request.messages = self
-                .system
-                .iter()
-                .map(|system| Message::text(crate::Role::System, system.clone()))
-                .chain(super::shorten::visible(&transcript, self.output_limits))
-                .collect();
+        let system: Vec<Message> = self
+            .system
+            .iter()
+            .map(|system| Message::text(crate::Role::System, system.clone()))
+            .collect();
+        let mut summary = self.saved_summary(&transcript, &mut steps).await;
+        // The tokens the last call reported, and how many messages they cover.
+        let mut measured: Option<(u64, usize)> = None;
 
+        for turn in 0..self.max_turns {
             if shared_spent(cx) {
                 stop = StopReason::OverBudget;
                 break;
@@ -177,6 +243,37 @@ impl Agent {
                 stop = StopReason::Stopped(reason);
                 break;
             }
+
+            // Built anew from the whole transcript for every request. A message
+            // shares its content, so this copies pointers, and text only where
+            // an output is shortened.
+            let visible = super::shorten::visible(&transcript, self.output_limits);
+            let covers = self.summarize.as_ref().and_then(|setting| {
+                summary::cut(
+                    &system,
+                    &visible,
+                    summary.as_ref(),
+                    measured,
+                    setting.tokens,
+                )
+            });
+            if let Some(covers) = covers {
+                if let Err(reason) = self
+                    .summarize(&visible, covers, &mut summary, &mut steps, cx, &mut usage)
+                    .await
+                {
+                    stop = StopReason::Stopped(reason);
+                    break;
+                }
+                if self.over_budget(usage.total_tokens, cx) {
+                    stop = StopReason::OverBudget;
+                    break;
+                }
+            }
+            request.messages = system.clone();
+            request
+                .messages
+                .extend(summary::condensed(visible, summary.as_ref()));
 
             if let Some(reason) =
                 super::hook::first_stop(&self.hooks, |hook| hook.before_model(&request, cx))
@@ -202,41 +299,16 @@ impl Agent {
             // Raced against the signal, so a cancelled request does not wait
             // for a long generation to end. The dropped call spends nothing
             // the run can count.
-            let response = match cx.get::<Cancel>() {
-                Some(cancel) => {
-                    let cancelled = cancel.cancelled();
-                    match futures_util::future::select(
-                        std::pin::pin!(call),
-                        std::pin::pin!(cancelled),
-                    )
-                    .await
-                    {
-                        futures_util::future::Either::Left((response, _)) => Some(response),
-                        futures_util::future::Either::Right((reason, _)) => {
-                            stop = StopReason::Stopped(reason);
-                            None
-                        }
-                    }
+            let response = match unless_cancelled(call, cx).await {
+                Ok(response) => response?,
+                Err(reason) => {
+                    stop = StopReason::Stopped(reason);
+                    break;
                 }
-                None => Some(call.await),
-            };
-
-            let response = match response {
-                None => break,
-                Some(Ok(response)) => response,
-                Some(Err(error)) => return Err(error),
             };
 
             turns += 1;
-            if let Some(turn_usage) = response.usage {
-                usage += turn_usage;
-                if let Some(budget) = cx.get::<Budget>() {
-                    budget.charge(&turn_usage);
-                }
-                if let Some(cost) = cx.get::<Cost>() {
-                    cost.charge(&response.model, &turn_usage);
-                }
-            }
+            charge(&response, &mut usage, cx);
 
             let refusal = response.content.iter().find_map(|content| match content {
                 OutputContent::Refusal(text) => Some(text.clone()),
@@ -248,6 +320,10 @@ impl Agent {
             // here on leaves the reply in storage and its calls waiting.
             let reply = response.to_message();
             transcript.push(reply.clone());
+            measured = response
+                .usage
+                .filter(|usage| usage.input_tokens > 0)
+                .map(|usage| (usage.input_tokens + usage.output_tokens, transcript.len()));
             steps.unsaved.push(reply);
             self.save(&mut steps).await?;
 
@@ -513,6 +589,32 @@ impl Agent {
             hook.after_tool(call, &output, elapsed, cx)
         });
         (output, stop, usage)
+    }
+}
+
+/// Adds what `response` used to `usage` and to every budget in `cx`.
+fn charge(response: &GenerateResponse, usage: &mut Usage, cx: &Context) {
+    let Some(used) = response.usage else {
+        return;
+    };
+    *usage += used;
+    if let Some(budget) = cx.get::<Budget>() {
+        budget.charge(&used);
+    }
+    if let Some(cost) = cx.get::<Cost>() {
+        cost.charge(&response.model, &used);
+    }
+}
+
+/// What `call` returns, or the reason a [`Cancel`] in `cx` was tripped first.
+async fn unless_cancelled<T>(call: impl Future<Output = T>, cx: &Context) -> Result<T, String> {
+    use futures_util::future::{Either, select};
+    let Some(cancel) = cx.get::<Cancel>() else {
+        return Ok(call.await);
+    };
+    match select(std::pin::pin!(call), std::pin::pin!(cancel.cancelled())).await {
+        Either::Left((output, _)) => Ok(output),
+        Either::Right((reason, _)) => Err(reason),
     }
 }
 

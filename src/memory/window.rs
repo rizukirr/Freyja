@@ -289,7 +289,7 @@ pub(crate) fn cut_by_tokens(
 
 /// Heads the summary message, so the model reads it as an account of what
 /// came before rather than as something the user just said.
-const SUMMARY_PREFIX: &str = "Summary of the earlier conversation:
+pub(crate) const SUMMARY_PREFIX: &str = "Summary of the earlier conversation:
 
 ";
 
