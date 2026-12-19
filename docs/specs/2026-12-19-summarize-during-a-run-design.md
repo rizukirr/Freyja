@@ -1,7 +1,7 @@
 ---
 title: summarize-during-a-run
 date: 2026-12-19
-status: draft
+status: approved
 ---
 
 # summarize-during-a-run: Design
