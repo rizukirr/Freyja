@@ -21,7 +21,7 @@
 - Create: `tests/inbox.rs`
 - Modify: `src/agent/mod.rs`, `src/agent/run.rs`, `src/agent/conversation.rs`, `src/lib.rs`, `CHANGELOG.md`, `README.md`, at the lines the diff in step 3 names
 
-- [ ] Step 1: Create `tests/inbox.rs`:
+- [x] Step 1: Create `tests/inbox.rs`:
 
 ```rust
 //! Messages sent to a conversation while it runs.
@@ -381,8 +381,8 @@ async fn clear_empties_the_inbox() {
 }
 ```
 
-- [ ] Step 2: Run `cargo test --test inbox` and see it fail to compile for want of `Inbox`.
-- [ ] Step 3: Make exactly this change to the source and the docs. It is a diff that `git apply` accepts:
+- [x] Step 2: Run `cargo test --test inbox` and see it fail to compile for want of `Inbox`.
+- [x] Step 3: Make exactly this change to the source and the docs. It is a diff that `git apply` accepts:
 
 ```diff
 diff --git a/CHANGELOG.md b/CHANGELOG.md
@@ -868,5 +868,5 @@ index 4990ccc..aaeab5f 100644
  pub use client::batch::{Batch, BatchCounts, BatchOutcome, BatchRequest, BatchResult, BatchStatus};
 ```
 
-- [ ] Step 4: Run every command of this task's verify clause.
-- [ ] Step 5: Commit the files listed above as `Send messages to a running agent, and queue follow-ups`.
+- [x] Step 4: Run every command of this task's verify clause.
+- [x] Step 5: Commit the files listed above as `Send messages to a running agent, and queue follow-ups`.
