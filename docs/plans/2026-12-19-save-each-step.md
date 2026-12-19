@@ -383,7 +383,7 @@ Correct the comment at the top of `run` that speaks of an append boundary: `turn
 - Modify: `CHANGELOG.md`
 - Modify: `README.md:89`
 
-- [ ] Step 1: Add to `tests/resume.rs`, extending its `use freyja::{...}` list with `Decision`, `InMemoryStorage`, `JsonlStorage`, `Team` and `ToolChoice`:
+- [x] Step 1: Add to `tests/resume.rs`, extending its `use freyja::{...}` list with `Decision`, `InMemoryStorage`, `JsonlStorage`, `Team` and `ToolChoice`:
 
 ```rust
 #[tokio::test]
@@ -526,8 +526,8 @@ async fn a_team_resumes_with_the_member_it_handed_to() {
 }
 ```
 
-- [ ] Step 2: Run `cargo test --test resume` and see it fail to compile for want of `unfinished`.
-- [ ] Step 3: In `src/agent/conversation.rs`, add after `pending`:
+- [x] Step 2: Run `cargo test --test resume` and see it fail to compile for want of `unfinished`.
+- [x] Step 3: In `src/agent/conversation.rs`, add after `pending`:
 
 ```rust
     /// Whether the last run stopped before the model finished, so
@@ -589,7 +589,7 @@ fn already_called(stored: &[Message], active: Option<&str>) -> bool {
 }
 ```
 
-- [ ] Step 4: In `resume_run`, replace the `if calls.is_empty()` refusal with:
+- [x] Step 4: In `resume_run`, replace the `if calls.is_empty()` refusal with:
 
 ```rust
         if !is_unfinished(&stored) {
@@ -603,8 +603,8 @@ fn already_called(stored: &[Message], active: Option<&str>) -> bool {
 
 Wrap the `self.storage.append(results)` statement in `if !results.is_empty() { ... }`, and pass `resumed` instead of `true` to `run_inner`. With no waiting call, the loops over `calls`, `run_calls` and `transfer_target` all do nothing.
 
-- [ ] Step 5: Update the docs. `resume` opens with `Continues an unfinished run from its last saved step.` Then say that with calls waiting it settles them first, as the existing text describes, and with none waiting it goes straight to the model and never calls `decide`. Say it continues a run that failed, whose process died, or that stopped at its turn limit or budget. Keep the sentences about the results being saved first, about a tool running again after a crash, and about the new turn limit and budget. Its `# Errors` section says it fails when the conversation is empty or its last run finished, see `Conversation::unfinished`. End the `send` paragraph written in Task 1 with the sentence `Continue with [`Conversation::resume`] instead.` The `Resuming` struct doc says `Continuing an unfinished run.`
-- [ ] Step 6: In `CHANGELOG.md` under `## Unreleased`, add above `### Changed`:
+- [x] Step 5: Update the docs. `resume` opens with `Continues an unfinished run from its last saved step.` Then say that with calls waiting it settles them first, as the existing text describes, and with none waiting it goes straight to the model and never calls `decide`. Say it continues a run that failed, whose process died, or that stopped at its turn limit or budget. Keep the sentences about the results being saved first, about a tool running again after a crash, and about the new turn limit and budget. Its `# Errors` section says it fails when the conversation is empty or its last run finished, see `Conversation::unfinished`. End the `send` paragraph written in Task 1 with the sentence `Continue with [`Conversation::resume`] instead.` The `Resuming` struct doc says `Continuing an unfinished run.`
+- [x] Step 6: In `CHANGELOG.md` under `## Unreleased`, add above `### Changed`:
 
 ```markdown
 ### Added
@@ -615,8 +615,8 @@ Wrap the `self.storage.append(results)` statement in `if !results.is_empty() { .
 
 and end the existing `### Changed` line with `Continue with Conversation::resume instead.`, the method name in backticks.
 
-- [ ] Step 7: In `README.md`, extend the Conversations row with `, and runs that save each step and continue after a failure or a crash`.
-- [ ] Step 8: In `run_inner` in `src/agent/run.rs`, move `let elapsed = started.elapsed();` up to just before the comment `// Saved before the hooks and the tools`, so the duration `after_model` gets is the model call's and not the storage write's. Add this test to `tests/resume.rs`, with `Flow`, `GenerateResponse` and `Hook` added to the `use freyja::{...}` list. First read `src/agent/hook.rs` and match the trait's real `after_model` signature if it differs:
+- [x] Step 7: In `README.md`, extend the Conversations row with `, and runs that save each step and continue after a failure or a crash`.
+- [x] Step 8: In `run_inner` in `src/agent/run.rs`, move `let elapsed = started.elapsed();` up to just before the comment `// Saved before the hooks and the tools`, so the duration `after_model` gets is the model call's and not the storage write's. Add this test to `tests/resume.rs`, with `Flow`, `GenerateResponse` and `Hook` added to the `use freyja::{...}` list. First read `src/agent/hook.rs` and match the trait's real `after_model` signature if it differs:
 
 ```rust
 /// A backend whose writes take a while.
@@ -665,5 +665,5 @@ async fn a_slow_save_is_not_counted_as_model_time() {
 }
 ```
 
-- [ ] Step 9: Run `cargo fmt --all`, then every command of this task's verify clause.
-- [ ] Step 10: Commit as `Resume a run from its last saved step`.
+- [x] Step 9: Run `cargo fmt --all`, then every command of this task's verify clause.
+- [x] Step 10: Commit as `Resume a run from its last saved step`.
