@@ -2,8 +2,9 @@
 
 use freyja::testing::ScriptedModel;
 use freyja::{
-    Agent, Budget, Context, Error, InputContent, Message, Role, StopReason, Storage, StorageFuture,
-    Tool, ToolDefinition, ToolFuture,
+    Agent, Budget, Context, Decision, Error, Flow, GenerateResponse, Hook, InMemoryStorage,
+    InputContent, JsonlStorage, Message, Role, StopReason, Storage, StorageFuture, Team, Tool,
+    ToolChoice, ToolDefinition, ToolFuture,
 };
 use serde_json::json;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -176,4 +177,189 @@ async fn a_dropped_send_leaves_its_call_waiting() {
     assert!(sent.is_err(), "the tool never finishes");
     assert_eq!(tool.runs.load(Ordering::SeqCst), 1);
     assert_eq!(chat.pending().await.unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn a_failed_run_resumes_after_its_last_results() {
+    let model = Arc::new(
+        ScriptedModel::new()
+            .tool_call("act", json!({}))
+            .error(down())
+            .text("finished"),
+    );
+    let tool = Act::default();
+    let agent = Agent::new(model.clone())
+        .tool(tool.clone())
+        .tool_choice(ToolChoice::Required);
+    let mut chat = agent.conversation(InMemoryStorage::new());
+    assert!(chat.send("go").await.is_err());
+    assert!(chat.unfinished().await.unwrap());
+
+    let run = chat.resume(|_| panic!("no call is waiting")).await.unwrap();
+
+    assert_eq!(run.stop, StopReason::Answered);
+    assert_eq!(run.answer, "finished");
+    assert_eq!(run.turns, 1);
+    assert_eq!(tool.runs.load(Ordering::SeqCst), 1);
+    let requests = model.requests();
+    assert_eq!(requests.len(), 3);
+    assert_eq!(requests[2].messages, requests[1].messages);
+    assert_eq!(requests[2].messages.last().unwrap().role, Role::Tool);
+    assert_eq!(requests[2].tool_choice, Some(ToolChoice::Auto));
+    assert!(!chat.unfinished().await.unwrap());
+}
+
+#[tokio::test]
+async fn a_failed_run_resumes_from_a_reopened_file() {
+    let path = std::env::temp_dir().join(format!("freyja-resume-{}.jsonl", std::process::id()));
+    let _ = std::fs::remove_file(&path);
+    let tool = Act::default();
+    let first = Agent::new(
+        ScriptedModel::new()
+            .tool_call("act", json!({}))
+            .error(down()),
+    )
+    .tool(tool.clone());
+    let mut chat = first.conversation(JsonlStorage::open(&path).unwrap());
+    assert!(chat.send("go").await.is_err());
+    drop(chat);
+
+    let second = Agent::new(ScriptedModel::new().text("finished")).tool(tool.clone());
+    let mut chat = second.conversation(JsonlStorage::open(&path).unwrap());
+    let unfinished = chat.unfinished().await.unwrap();
+    let run = chat.resume(|_| Decision::Allow).await.unwrap();
+    let _ = std::fs::remove_file(&path);
+
+    assert!(unfinished);
+    assert_eq!(run.answer, "finished");
+    assert_eq!(tool.runs.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn a_dropped_send_resumes_by_running_its_call() {
+    let tool = Act {
+        hangs: true,
+        ..Act::default()
+    };
+    let model = ScriptedModel::new()
+        .tool_call("act", json!({}))
+        .text("finished");
+    let agent = Agent::new(model).tool(tool.clone());
+    let mut chat = agent.conversation(InMemoryStorage::new());
+    let sent = tokio::time::timeout(std::time::Duration::from_millis(50), chat.send("go")).await;
+    assert!(sent.is_err(), "the tool never finishes");
+    assert!(chat.unfinished().await.unwrap());
+
+    let run = chat.resume(|_| Decision::Allow).await.unwrap();
+
+    assert_eq!(run.answer, "finished");
+    assert_eq!(tool.runs.load(Ordering::SeqCst), 2);
+}
+
+#[tokio::test]
+async fn a_message_stopped_before_its_first_call_resumes() {
+    let model = Arc::new(ScriptedModel::new().text("finished"));
+    let agent = Agent::new(model.clone()).tool_choice(ToolChoice::Required);
+    let mut chat = agent.conversation(InMemoryStorage::new());
+    let mut cx = Context::new();
+    cx.insert(Budget::tokens(0));
+    chat.send("go").context(&cx).await.unwrap();
+    assert!(chat.unfinished().await.unwrap());
+
+    let run = chat.resume(|_| Decision::Allow).await.unwrap();
+
+    assert_eq!(run.answer, "finished");
+    assert_eq!(
+        model.requests()[0].tool_choice,
+        Some(ToolChoice::Required),
+        "no call was forced yet"
+    );
+}
+
+#[tokio::test]
+async fn a_finished_or_empty_conversation_has_nothing_to_resume() {
+    let agent = Agent::new(ScriptedModel::new().text("ok"));
+    let mut chat = agent.conversation(InMemoryStorage::new());
+    assert!(!chat.unfinished().await.unwrap());
+    assert!(chat.resume(|_| Decision::Allow).await.is_err());
+
+    chat.send("go").await.unwrap();
+
+    assert!(!chat.unfinished().await.unwrap());
+    let error = chat.resume(|_| Decision::Allow).await.unwrap_err();
+    assert!(error.to_string().contains("nothing to resume"), "{error}");
+}
+
+#[tokio::test]
+async fn a_team_resumes_with_the_member_it_handed_to() {
+    let desk = Arc::new(ScriptedModel::new().tool_call("transfer_to_billing", json!({})));
+    let billing = Arc::new(ScriptedModel::new().error(down()).text("refunded"));
+    let team = Team::new()
+        .agent("desk", "Routes users", Agent::new(desk.clone()))
+        .agent(
+            "billing",
+            "Answers invoice questions",
+            Agent::new(billing.clone()).tool_choice(ToolChoice::Required),
+        );
+    let mut chat = team.conversation("desk", InMemoryStorage::new());
+    assert!(chat.send("charged twice").await.is_err());
+
+    let run = chat.resume(|_| Decision::Allow).await.unwrap();
+
+    assert_eq!(run.answer, "refunded");
+    assert_eq!(run.agent.as_deref(), Some("billing"));
+    assert_eq!(desk.requests().len(), 1);
+    assert_eq!(
+        billing.requests()[1].tool_choice,
+        Some(ToolChoice::Required)
+    );
+}
+
+/// A backend whose writes take a while.
+struct Slow(Vec<Message>);
+
+impl Storage for Slow {
+    fn load(&mut self) -> StorageFuture<'_, Vec<Message>> {
+        Storage::load(&mut self.0)
+    }
+
+    fn append(&mut self, messages: Vec<Message>) -> StorageFuture<'_, ()> {
+        Box::pin(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+            Storage::append(&mut self.0, messages).await
+        })
+    }
+
+    fn clear(&mut self) -> StorageFuture<'_, ()> {
+        Storage::clear(&mut self.0)
+    }
+}
+
+/// Keeps how long the last model call was said to take.
+struct Timer(Arc<Mutex<std::time::Duration>>);
+
+impl Hook for Timer {
+    fn after_model(
+        &self,
+        _response: &GenerateResponse,
+        elapsed: std::time::Duration,
+        _cx: &Context,
+    ) -> Flow {
+        *self.0.lock().expect("not poisoned") = elapsed;
+        Flow::Continue
+    }
+}
+
+#[tokio::test]
+async fn a_slow_save_is_not_counted_as_model_time() {
+    let took = Arc::new(Mutex::new(std::time::Duration::MAX));
+    let agent = Agent::new(ScriptedModel::new().text("ok")).hook(Timer(took.clone()));
+
+    agent
+        .conversation(Slow(Vec::new()))
+        .send("go")
+        .await
+        .unwrap();
+
+    assert!(*took.lock().unwrap() < std::time::Duration::from_millis(200));
 }

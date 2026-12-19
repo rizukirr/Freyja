@@ -258,6 +258,7 @@ impl Agent {
                 _ => None,
             });
 
+            let elapsed = started.elapsed();
             // Saved before the hooks and the tools, so a run that dies from
             // here on leaves the reply in storage and its calls waiting.
             let reply = response.to_message();
@@ -265,7 +266,6 @@ impl Agent {
             steps.unsaved.push(reply);
             self.save(&mut steps).await?;
 
-            let elapsed = started.elapsed();
             if let Some(reason) = super::hook::first_stop(&self.hooks, |hook| {
                 hook.after_model(&response, elapsed, cx)
             }) {
