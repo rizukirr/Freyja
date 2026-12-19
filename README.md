@@ -86,7 +86,7 @@ async fn main() -> Result<(), freyja::Error> {
 | Area | What you get |
 |---|---|
 | Agents | Tools from plain functions or any MCP server, parallel tool calls, guards that approve or refuse a call, pausing for a human, hooks around every call |
-| Conversations | In-memory, file, Postgres, MySQL or SQLite storage, windows, summaries and tool output limits that keep long chats and long runs within the context, and runs that save each step and continue after a failure or a crash |
+| Conversations | In-memory, file, Postgres, MySQL or SQLite storage, windows, summaries and tool output limits that keep long chats and long runs within the context, runs that save each step and continue after a failure or a crash, and messages and follow-ups sent to an agent while it runs |
 | Multi-agent | One agent as another's tool, and teams that hand a conversation to each other |
 | Control | Token budgets, dollar cost limits and a stop signal, each shared by every agent in a request, plus retries and a fallback model |
 | Retrieval | Embeddings on OpenAI and Gemini, and an index an agent can search by meaning and by words together, in memory, in SQLite or in Postgres with pgvector, filtered by metadata |

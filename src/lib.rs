@@ -111,7 +111,7 @@ mod transport;
 pub use agent::Tracing;
 pub use agent::{
     Agent, AgentEvent, AgentTool, Asking, Budget, Cancel, Compact, Conversation, Cost, Decision,
-    Flow, Hook, Resuming, Run, Sending, StopReason, Team, ToolCall,
+    Flow, Hook, Inbox, Resuming, Run, Sending, StopReason, Team, ToolCall,
 };
 pub use client::Client;
 pub use client::batch::{Batch, BatchCounts, BatchOutcome, BatchRequest, BatchResult, BatchStatus};

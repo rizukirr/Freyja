@@ -2,8 +2,8 @@
 
 use super::run::Steps;
 use crate::{
-    Agent, AgentEvent, Context, Decision, Error, InputContent, Message, Role, Run, StopReason,
-    Storage, ToolCall, Usage,
+    Agent, AgentEvent, Context, Decision, Error, Inbox, InputContent, Message, Role, Run,
+    StopReason, Storage, ToolCall, Usage,
 };
 
 /// One conversation, driven one turn at a time.
@@ -21,6 +21,7 @@ pub struct Conversation<S: Storage> {
     storage: S,
     cache: std::collections::HashMap<String, serde_json::Value>,
     team: Option<TeamPart>,
+    inbox: Inbox,
 }
 
 /// Handoffs one send may make before it stops with `HandedOff`.
@@ -197,6 +198,7 @@ impl<S: Storage> Conversation<S> {
             storage,
             cache: std::collections::HashMap::new(),
             team: None,
+            inbox: Inbox::default(),
         }
     }
 
@@ -254,6 +256,7 @@ impl<S: Storage> Conversation<S> {
                 storage: &mut self.storage,
                 cache: &mut self.cache,
                 unsaved: Vec::new(),
+                inbox: &self.inbox,
             };
             run = Agent::spanned(self.agent.run_inner(
                 history,
@@ -271,6 +274,12 @@ impl<S: Storage> Conversation<S> {
         run.turns = turns;
         run.agent = Some(active);
         Ok(run)
+    }
+
+    /// A handle that sends messages to this conversation while it runs, and
+    /// queues follow-ups for when it would stop. See [`Inbox`].
+    pub fn inbox(&self) -> Inbox {
+        self.inbox.clone()
     }
 
     /// The backend holding this conversation.
@@ -337,7 +346,8 @@ impl<S: Storage> Conversation<S> {
     ///
     /// The conversation stays usable: the next [`Conversation::send`] loads an
     /// empty transcript and continues with the same agent, the same backend
-    /// and the same window. This is a reset, not a teardown.
+    /// and the same window. Messages waiting in the [`Inbox`] are dropped
+    /// too. This is a reset, not a teardown.
     ///
     /// Dropping a `Conversation` is not a substitute. It is one for a
     /// transcript held in this process, which dies with the value, and it is
@@ -365,6 +375,7 @@ impl<S: Storage> Conversation<S> {
             .await
             .map_err(|error| self.agent.storage_error(format!("storage clear: {error}")))?;
         self.cache.clear();
+        self.inbox.take();
         Ok(())
     }
 
@@ -510,8 +521,9 @@ impl<S: Storage> Conversation<S> {
     /// the model is called again, so a call that ran is not run twice when
     /// that request fails. A process that dies while a tool runs can still
     /// run it again on the next resume, so a tool with a side effect should be
-    /// safe to repeat. The agent's memory applies, but the message that began
-    /// the run is always sent.
+    /// safe to repeat. The agent's memory applies, but every message you sent
+    /// since the last answer is always sent, the older ones as part of the
+    /// summary once [`Agent::summarize_at`] made one that covers them.
     ///
     /// This is a new run, with its own turn limit and token budget.
     /// Sending a new message instead abandons the waiting calls.
@@ -635,17 +647,15 @@ impl<S: Storage> Conversation<S> {
                 .load()
                 .await
                 .map_err(|error| self.agent.storage_error(format!("storage load: {error}")))?;
-            let task = stored
-                .iter()
-                .rfind(|message| message.role == Role::User)
-                .cloned();
+            let asked = asked(&stored);
             let mut history = self.recall(stored).await?;
-            keep_task(&mut history, task);
+            keep_asked(&mut history, &asked);
             super::repair::repair(&mut history);
             let steps = Steps {
                 storage: &mut self.storage,
                 cache: &mut self.cache,
                 unsaved: Vec::new(),
+                inbox: &self.inbox,
             };
             self.agent
                 .run_inner(history, steps, cx, sink.as_deref_mut(), usage, resumed)
@@ -693,7 +703,21 @@ impl<S: Storage> Conversation<S> {
             .map_err(|error| self.agent.storage_error(format!("storage load: {error}")))?;
 
         let active = self.activate(&stored);
+        let calls_wait = !unanswered(&stored).is_empty();
         let mut history = self.recall(stored).await?;
+
+        // What waited since the last run goes first, saved on its own so a
+        // failed first request still stores nothing of `turn`. Not while calls
+        // wait, since `turn` may be their result and must follow them.
+        if !calls_wait {
+            let waiting = self.inbox.take_sent();
+            if !waiting.is_empty() {
+                history.extend(waiting.iter().cloned());
+                self.storage.append(waiting).await.map_err(|error| {
+                    self.agent.storage_error(format!("storage append: {error}"))
+                })?;
+            }
+        }
 
         history.push(turn.clone());
 
@@ -712,8 +736,8 @@ impl<S: Storage> Conversation<S> {
         // `repair` only removes content and never reorders, and the turn was
         // pushed last, so it is still last and still equal unless the repair
         // pass took it or part of it. Checking here rather than after the run
-        // is what makes the refusal free: no request is sent and storage is
-        // never appended to.
+        // is what makes the refusal free: no request is sent and nothing of the
+        // turn is stored.
         //
         // Partial removal counts. A turn of text plus an orphaned tool result
         // keeps its text and loses the result, and sending the surviving half
@@ -771,6 +795,7 @@ impl<S: Storage> Conversation<S> {
             storage: &mut self.storage,
             cache: &mut self.cache,
             unsaved: vec![turn],
+            inbox: &self.inbox,
         };
         let run = self
             .agent
@@ -848,18 +873,39 @@ fn already_called(stored: &[Message], active: Option<&str>) -> bool {
         })
 }
 
-/// Puts the message that began the run back into `history` when the memory
-/// left it out, ahead of the steps it kept. A send never loses it, since the
-/// memory sees only what came before.
-fn keep_task(history: &mut Vec<Message>, task: Option<Message>) {
-    let Some(task) = task.filter(|task| !history.contains(task)) else {
-        return;
-    };
-    let at = history
+/// The user messages since the last answer, which are the one that began the
+/// run and those its inbox delivered.
+fn asked(stored: &[Message]) -> Vec<Message> {
+    let is_call = |content: &InputContent| matches!(content, InputContent::ToolCall { .. });
+    let from = stored
         .iter()
-        .position(|message| message.role == Role::Assistant)
-        .unwrap_or(history.len());
-    history.insert(at, task);
+        .rposition(|message| {
+            message.role == Role::Assistant && !message.content.iter().any(is_call)
+        })
+        .map_or(0, |answer| answer + 1);
+    stored[from..]
+        .iter()
+        .filter(|message| message.role == Role::User)
+        .cloned()
+        .collect()
+}
+
+/// Puts the `asked` messages the memory left out back into `history`, ahead of
+/// the steps it kept. A send never loses them, since the memory sees only what
+/// came before.
+fn keep_asked(history: &mut Vec<Message>, asked: &[Message]) {
+    // Matched newest first, since a memory drops the oldest.
+    let mut missing = asked.len();
+    let mut at = history.len();
+    while missing > 0 {
+        let kept = history[..at].iter().rposition(|m| *m == asked[missing - 1]);
+        let Some(kept) = kept else { break };
+        at = kept;
+        missing -= 1;
+    }
+    let first_step = history.iter().position(|m| m.role == Role::Assistant);
+    let at = first_step.map_or(at, |step| step.min(at));
+    history.splice(at..at, asked[..missing].iter().cloned());
 }
 
 /// The calls of the last model turn that have no result yet.

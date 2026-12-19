@@ -5,6 +5,7 @@ mod cancel;
 mod conversation;
 mod cost;
 mod hook;
+mod inbox;
 #[cfg(feature = "tracing")]
 mod otel;
 pub(crate) mod repair;
@@ -21,6 +22,7 @@ pub use cancel::Cancel;
 pub use conversation::{Asking, Compact, Conversation, Resuming, Sending};
 pub use cost::Cost;
 pub use hook::{Flow, Hook};
+pub use inbox::Inbox;
 pub use team::Team;
 pub use tool::AgentTool;
 #[cfg(feature = "tracing")]
