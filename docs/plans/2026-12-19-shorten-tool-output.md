@@ -24,7 +24,7 @@
 - Modify: `CHANGELOG.md`
 - Modify: `README.md`
 
-- [ ] Step 1: Create `tests/tool_output.rs`:
+- [x] Step 1: Create `tests/tool_output.rs`:
 
 ````rust
 //! Tool output shortened in what the model sees, and whole in storage.
@@ -201,8 +201,8 @@ async fn stored_output_is_shortened_on_the_next_send_and_on_resume() {
 }
 ````
 
-- [ ] Step 2: Run `cargo test --all-features --test tool_output` and see it fail to compile, since the two methods do not exist yet.
-- [ ] Step 3: Create `src/agent/shorten.rs`:
+- [x] Step 2: Run `cargo test --all-features --test tool_output` and see it fail to compile, since the two methods do not exist yet.
+- [x] Step 3: Create `src/agent/shorten.rs`:
 
 ````rust
 //! Shortening tool output in what the model sees. Storage keeps all of it.
@@ -382,7 +382,7 @@ mod tests {
 }
 ````
 
-- [ ] Step 4: Change `src/agent/run.rs` as this diff says:
+- [x] Step 4: Change `src/agent/run.rs` as this diff says:
 
 ````diff
 diff --git a/src/agent/run.rs b/src/agent/run.rs
@@ -508,7 +508,7 @@ index 8ca9b68..38777eb 100644
              if let Some(reason) = tool_stop {
 ````
 
-- [ ] Step 5: Change `src/agent/mod.rs` as this diff says:
+- [x] Step 5: Change `src/agent/mod.rs` as this diff says:
 
 ````diff
 diff --git a/src/agent/mod.rs b/src/agent/mod.rs
@@ -600,7 +600,7 @@ index 3ecb281..fd7b24c 100644
      /// Unset, every stored turn is sent. Pass a [`crate::Window`] to bound
 ````
 
-- [ ] Step 6: Change `CHANGELOG.md` and `README.md` as these diffs say:
+- [x] Step 6: Change `CHANGELOG.md` and `README.md` as these diffs say:
 
 ````diff
 diff --git a/CHANGELOG.md b/CHANGELOG.md
@@ -630,5 +630,5 @@ index ce1e110..5f52e66 100644
  | Retrieval | Embeddings on OpenAI and Gemini, and an index an agent can search by meaning and by words together, in memory, in SQLite or in Postgres with pgvector, filtered by metadata |
 ````
 
-- [ ] Step 7: Run every command of the verify clause.
-- [ ] Step 8: Commit these six files with the message `Shorten large and old tool output in what the model sees`.
+- [x] Step 7: Run every command of the verify clause.
+- [x] Step 8: Commit these six files with the message `Shorten large and old tool output in what the model sees`.
