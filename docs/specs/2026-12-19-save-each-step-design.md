@@ -20,6 +20,7 @@ status: approved
 6. A caller can ask whether there is something to continue. Criterion: `Conversation::unfinished` returns false for an empty conversation and after an answer, and true after the failures in goals 2 and 4. `resume` refuses a conversation exactly when it is false.
 7. A team continues with the right member. Criterion: when the member handed to fails on its first call, `resume` continues with that member, and `ToolChoice::Required` set on it is still sent on its first request.
 8. Nothing else changes. Criterion: every existing test passes unedited, a plain answer is still one append, and a run stopped before its first model call still stores the caller's message.
+9. A resumed run still knows its task. Criterion: with a `Window` that keeps fewer turn groups than the run made, or a token window too small for them, the request `resume` makes holds the message that began the run, ahead of the run's kept steps. With a window that kept it, the message is not repeated.
 
 ## Non-goals
 
