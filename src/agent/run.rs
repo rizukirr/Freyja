@@ -1,7 +1,7 @@
 use super::{Agent, AgentEvent, Budget, Cancel, Cost, Decision, Run, StopReason, ToolCall};
 use crate::{
     Context, Error, GenerateRequest, GenerateResponse, Message, OutputContent, ResponseStatus,
-    ToolChoice, Usage,
+    Storage, ToolChoice, Usage,
 };
 use futures_util::StreamExt;
 use std::future::Future;
@@ -19,16 +19,36 @@ use std::future::Future;
 /// order they were requested.
 const MAX_CONCURRENT_TOOL_CALLS: usize = 8;
 
+/// Where a run saves its steps as they finish.
+pub(crate) struct Steps<'s> {
+    pub(crate) storage: &'s mut dyn Storage,
+    /// Messages the run sends that `storage` does not hold yet, oldest first.
+    pub(crate) unsaved: Vec<Message>,
+}
+
 impl Agent {
     /// Runs the tool loop over `messages`. See `run_inner`.
     pub(crate) async fn run_loop(
         &self,
-        messages: &mut Vec<Message>,
+        messages: Vec<Message>,
+        steps: Steps<'_>,
         cx: &Context,
         sink: Option<&mut (dyn FnMut(AgentEvent) + Send + '_)>,
     ) -> Result<Run, Error> {
         let zero = Usage::default();
-        Self::spanned(self.run_inner(messages, cx, sink, zero, false)).await
+        Self::spanned(self.run_inner(messages, steps, cx, sink, zero, false)).await
+    }
+
+    /// Appends what `steps` holds unsaved, if anything.
+    async fn save(&self, steps: &mut Steps<'_>) -> Result<(), Error> {
+        if steps.unsaved.is_empty() {
+            return Ok(());
+        }
+        steps
+            .storage
+            .append(core::mem::take(&mut steps.unsaved))
+            .await
+            .map_err(|error| self.storage_error(format!("storage append: {error}")))
     }
 
     /// Runs `run` as it is.
@@ -92,15 +112,13 @@ impl Agent {
         result
     }
 
-    /// Runs the tool loop over `messages`, extending it in place.
+    /// Runs the tool loop over `messages`, saving each step as it finishes.
     ///
-    /// Crate-private: the public way in is [`crate::Conversation::send`],
-    /// which owns the transcript rather than borrowing the caller's. This
-    /// function's own argument is moved in and moved back out, so no copy is
-    /// made here, but a conversation over a borrowed vector still clones it
-    /// once per turn in [`crate::Storage::load`]. On error it is restored to
-    /// its original length, so a failed call never leaves a dangling turn
-    /// behind.
+    /// Crate-private: the public way in is [`crate::Conversation::send`]. A
+    /// step is one model reply, or the results of the tools one reply asked
+    /// for. What `steps` holds unsaved on entry goes in with the first reply,
+    /// so a run whose first request fails stores nothing, and one that fails
+    /// later leaves every finished step for [`crate::Conversation::resume`].
     ///
     /// `ToolChoice::Required` is sent on the first turn only and downgraded to
     /// `ToolChoice::Auto` afterwards. Left in place it would force a tool call
@@ -118,18 +136,18 @@ impl Agent {
     /// call, so `Required` is sent as `Auto` from the first request.
     pub(crate) async fn run_inner(
         &self,
-        messages: &mut Vec<Message>,
+        messages: Vec<Message>,
+        mut steps: Steps<'_>,
         cx: &Context,
         mut sink: Option<&mut (dyn FnMut(AgentEvent) + Send + '_)>,
         spent: Usage,
         resumed: bool,
     ) -> Result<Run, Error> {
-        let original_len = messages.len();
         let mut request = self.template.clone();
         if resumed && request.tool_choice == Some(ToolChoice::Required) {
             request.tool_choice = Some(ToolChoice::Auto);
         }
-        request.messages = core::mem::take(messages);
+        request.messages = messages;
         request.tools = self.definitions.clone();
 
         let mut usage = spent;
@@ -221,11 +239,7 @@ impl Agent {
             let response = match response {
                 None => break,
                 Some(Ok(response)) => response,
-                Some(Err(error)) => {
-                    *messages = core::mem::take(&mut request.messages);
-                    messages.truncate(original_len);
-                    return Err(error);
-                }
+                Some(Err(error)) => return Err(error),
             };
 
             turns += 1;
@@ -244,9 +258,14 @@ impl Agent {
                 _ => None,
             });
 
-            request.messages.push(response.to_message());
-
             let elapsed = started.elapsed();
+            // Saved before the hooks and the tools, so a run that dies from
+            // here on leaves the reply in storage and its calls waiting.
+            let reply = response.to_message();
+            request.messages.push(reply.clone());
+            steps.unsaved.push(reply);
+            self.save(&mut steps).await?;
+
             if let Some(reason) = super::hook::first_stop(&self.hooks, |hook| {
                 hook.after_model(&response, elapsed, cx)
             }) {
@@ -317,7 +336,9 @@ impl Agent {
             let (results, tool_stop) = self
                 .run_calls(&calls, denials, cx, &mut usage, sink.as_deref_mut())
                 .await;
-            request.messages.extend(results);
+            request.messages.extend(results.iter().cloned());
+            steps.unsaved.extend(results);
+            self.save(&mut steps).await?;
             if let Some(reason) = tool_stop {
                 stop = StopReason::Stopped(reason);
                 break;
@@ -338,7 +359,9 @@ impl Agent {
             }
         }
 
-        *messages = core::mem::take(&mut request.messages);
+        // Only a run stopped before its first reply has anything left here:
+        // the caller's message.
+        self.save(&mut steps).await?;
 
         Ok(Run {
             answer,

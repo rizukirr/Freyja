@@ -1,5 +1,6 @@
 //! One conversation, and the storage holding it.
 
+use super::run::Steps;
 use crate::{
     Agent, AgentEvent, Context, Decision, Error, InputContent, Message, Role, Run, StopReason,
     Storage, ToolCall, Usage,
@@ -164,7 +165,7 @@ impl<'c, S: Storage + 'c> Sending<'c, S> {
     }
 }
 
-/// Settling the calls a conversation waits on. Built by
+/// Continuing an unfinished run. Built by
 /// [`Conversation::resume`], and run by awaiting it.
 #[must_use = "a resume does nothing until it is awaited"]
 pub struct Resuming<'c, S: Storage> {
@@ -249,20 +250,19 @@ impl<S: Storage> Conversation<S> {
                 .map_err(|error| self.agent.storage_error(format!("storage load: {error}")))?;
             let mut history = self.recall(stored).await?;
             super::repair::repair(&mut history);
-            let before = history.len();
-            let zero = Usage::default();
+            let steps = Steps {
+                storage: &mut self.storage,
+                unsaved: Vec::new(),
+            };
             run = Agent::spanned(self.agent.run_inner(
-                &mut history,
+                history,
+                steps,
                 cx,
                 sink.as_deref_mut(),
-                zero,
+                Usage::default(),
                 false,
             ))
             .await?;
-            self.storage
-                .append(history.split_off(before))
-                .await
-                .map_err(|error| self.agent.storage_error(format!("storage append: {error}")))?;
             usage += run.usage;
             turns += run.turns;
         }
@@ -409,10 +409,17 @@ impl<S: Storage> Conversation<S> {
     ///
     /// Adds one turn and runs the loop, once awaited.
     ///
-    /// Loads from storage, repairs the transcript, appends the turn, runs the
-    /// loop, then writes the new turns back. Storage is written last, so a
-    /// failed run records nothing. Trimming is the backend's business and has
-    /// already happened inside `load`.
+    /// Loads from storage, repairs the transcript, appends the turn and runs
+    /// the loop. Each step is saved as it finishes: your message with the
+    /// model's first reply, then every later reply, and the results of the
+    /// tools each reply asked for. A run whose first model call fails stores
+    /// nothing, so send the message again. One that fails later, or whose
+    /// process dies, leaves its finished steps in storage, and sending the
+    /// message again would repeat it. Continue with [`Conversation::resume`]
+    /// instead.
+    ///
+    /// Trimming is the backend's business and has already happened inside
+    /// `load`.
     ///
     /// [`Sending::context`] hands every tool call a [`Context`], and
     /// [`Sending::stream`] streams every request:
@@ -460,16 +467,50 @@ impl<S: Storage> Conversation<S> {
         Ok(unanswered(&stored))
     }
 
-    /// Settles the waiting calls and carries the conversation on.
+    /// Whether the last run stopped before the model finished, so
+    /// [`Conversation::resume`] has something to continue.
     ///
-    /// `decide` is asked about each call of [`Conversation::pending`] that the
-    /// guard does not deny. `Allow` runs it, `Deny` tells the model why not,
-    /// and `Ask` for any call leaves everything waiting: nothing runs and the
-    /// run returns [`crate::StopReason::Paused`]. The results are saved before
+    /// True when the last stored message is a user's, is a tool's result, or is
+    /// a model turn with calls still waiting. A message whose first model call
+    /// failed was never stored, so it is not what this reports on. A program
+    /// that restarts asks this to pick up where it died:
+    ///
+    /// ```no_run
+    /// # async fn run(agent: freyja::Agent) -> Result<(), Box<dyn std::error::Error>> {
+    /// use freyja::{Decision, JsonlStorage};
+    ///
+    /// let mut chat = agent.conversation(JsonlStorage::open("chat.jsonl")?);
+    /// if chat.unfinished().await? {
+    ///     let run = chat.resume(|_call| Decision::Allow).await?;
+    ///     println!("{}", run.answer);
+    /// }
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub async fn unfinished(&mut self) -> Result<bool, Error> {
+        let stored = self
+            .storage
+            .load()
+            .await
+            .map_err(|error| self.agent.storage_error(format!("storage load: {error}")))?;
+        Ok(is_unfinished(&stored))
+    }
+
+    /// Continues an unfinished run from its last saved step.
+    ///
+    /// It continues a run that failed, whose process died, or that stopped at
+    /// its turn limit or budget. With calls waiting it settles them first, and
+    /// with none waiting it goes straight to the model and never calls
+    /// `decide`. `decide` is asked about each call of
+    /// [`Conversation::pending`] that the guard does not deny. `Allow` runs
+    /// it, `Deny` tells the model why not, and `Ask` for any call leaves
+    /// everything waiting: nothing runs and the run returns
+    /// [`crate::StopReason::Paused`]. The results are saved before
     /// the model is called again, so a call that ran is not run twice when
     /// that request fails. A process that dies while a tool runs can still
     /// run it again on the next resume, so a tool with a side effect should be
-    /// safe to repeat.
+    /// safe to repeat. The agent's memory applies, but the message that began
+    /// the run is always sent.
     ///
     /// This is a new run, with its own turn limit and token budget.
     /// Sending a new message instead abandons the waiting calls.
@@ -495,7 +536,8 @@ impl<S: Storage> Conversation<S> {
     ///
     /// # Errors
     ///
-    /// Fails when no call is waiting, and as [`Conversation::send`] does.
+    /// Fails when the conversation is empty or its last run finished, see
+    /// [`Conversation::unfinished`], and as [`Conversation::send`] does.
     pub fn resume<'c>(
         &'c mut self,
         decide: impl FnMut(&ToolCall) -> Decision + Send + 'c,
@@ -521,11 +563,13 @@ impl<S: Storage> Conversation<S> {
             .map_err(|error| self.agent.storage_error(format!("storage load: {error}")))?;
         let active = self.activate(&stored);
         let calls = unanswered(&stored);
-        if calls.is_empty() {
+        if !is_unfinished(&stored) {
             return Err(self
                 .agent
-                .storage_error("nothing to resume: no tool call is waiting".into()));
+                .storage_error("nothing to resume: the last run finished".into()));
         }
+        // Waiting calls were made by the active member, so they count too.
+        let resumed = !calls.is_empty() || already_called(&stored, active.as_deref());
 
         let mut denials = Vec::with_capacity(calls.len());
         let mut waiting = false;
@@ -562,10 +606,11 @@ impl<S: Storage> Conversation<S> {
                 .agent
                 .run_calls(&calls, denials, cx, &mut usage, sink.as_deref_mut())
                 .await;
-            self.storage
-                .append(results)
-                .await
-                .map_err(|error| self.agent.storage_error(format!("storage append: {error}")))?;
+            if !results.is_empty() {
+                self.storage.append(results).await.map_err(|error| {
+                    self.agent.storage_error(format!("storage append: {error}"))
+                })?;
+            }
             let stopped = |stop| Run {
                 answer: String::new(),
                 stop,
@@ -589,18 +634,20 @@ impl<S: Storage> Conversation<S> {
                 .load()
                 .await
                 .map_err(|error| self.agent.storage_error(format!("storage load: {error}")))?;
+            let task = stored
+                .iter()
+                .rfind(|message| message.role == Role::User)
+                .cloned();
             let mut history = self.recall(stored).await?;
+            keep_task(&mut history, task);
             super::repair::repair(&mut history);
-            let before = history.len();
-            let run = self
-                .agent
-                .run_inner(&mut history, cx, sink.as_deref_mut(), usage, true)
-                .await?;
-            self.storage
-                .append(history.split_off(before))
+            let steps = Steps {
+                storage: &mut self.storage,
+                unsaved: Vec::new(),
+            };
+            self.agent
+                .run_inner(history, steps, cx, sink.as_deref_mut(), usage, resumed)
                 .await
-                .map_err(|error| self.agent.storage_error(format!("storage append: {error}")))?;
-            Ok(run)
         })
         .await?;
         self.hand_off(first, active, cx, sink).await
@@ -635,9 +682,8 @@ impl<S: Storage> Conversation<S> {
         cx: &Context,
         mut sink: Option<&mut (dyn FnMut(AgentEvent) + Send + '_)>,
     ) -> Result<Run, Error> {
-        // `turn` is held rather than pushed and forgotten: the append boundary
-        // below cannot be an index into `history`, because `repair` may remove
-        // messages before it and shift everything after.
+        // `turn` is held rather than pushed and forgotten: it is compared with
+        // what `repair` left, and then saved with the first reply.
         let stored = self
             .storage
             .load()
@@ -714,25 +760,19 @@ impl<S: Storage> Conversation<S> {
                 .storage_error(format!("this turn cannot be sent: {detail}")));
         }
 
-        let before = history.len();
-
-        let run = self
-            .agent
-            .run_loop(&mut history, cx, sink.as_deref_mut())
-            .await?;
-
         // The caller's turn is recorded whether or not `repair` kept it in the
         // request. `repair` never writes back, so content it drops from a
         // loaded transcript stays in storage and is dropped again next time,
         // and the caller's turn follows the same rule. Discarding it would
         // return `Ok` while the message existed nowhere.
-        let mut new = vec![turn];
-        new.extend(history.split_off(before));
-
-        self.storage
-            .append(new)
-            .await
-            .map_err(|error| self.agent.storage_error(format!("storage append: {error}")))?;
+        let steps = Steps {
+            storage: &mut self.storage,
+            unsaved: vec![turn],
+        };
+        let run = self
+            .agent
+            .run_loop(history, steps, cx, sink.as_deref_mut())
+            .await?;
 
         self.hand_off(run, active, cx, sink).await
     }
@@ -777,6 +817,46 @@ fn active_member(stored: &[Message], team: &TeamPart) -> String {
         }
     }
     team.start.clone()
+}
+
+/// Whether the model still owes the conversation a turn.
+fn is_unfinished(stored: &[Message]) -> bool {
+    stored.last().is_some_and(|last| match last.role {
+        Role::User | Role::Tool => true,
+        Role::Assistant => !unanswered(stored).is_empty(),
+        Role::System | Role::Developer => false,
+    })
+}
+
+/// Whether the active member already made its forced call, which is so when
+/// `stored` ends in tool results, unless they hand the conversation to it.
+fn already_called(stored: &[Message], active: Option<&str>) -> bool {
+    let handed = active.map(|name| format!("transferred to {name}"));
+    let mut results = stored
+        .iter()
+        .rev()
+        .take_while(|message| message.role == Role::Tool)
+        .flat_map(|message| message.content.iter())
+        .peekable();
+    results.peek().is_some()
+        && !results.any(|content| {
+            matches!(content, InputContent::ToolResult { output, .. }
+                if Some(output) == handed.as_ref())
+        })
+}
+
+/// Puts the message that began the run back into `history` when the memory
+/// left it out, ahead of the steps it kept. A send never loses it, since the
+/// memory sees only what came before.
+fn keep_task(history: &mut Vec<Message>, task: Option<Message>) {
+    let Some(task) = task.filter(|task| !history.contains(task)) else {
+        return;
+    };
+    let at = history
+        .iter()
+        .position(|message| message.role == Role::Assistant)
+        .unwrap_or(history.len());
+    history.insert(at, task);
 }
 
 /// The calls of the last model turn that have no result yet.

@@ -65,7 +65,7 @@ impl JsonlStorage {
     /// Opens the conversation at `path`, creating it if it does not exist.
     ///
     /// A final line the process died while writing is cut off, so a crash
-    /// loses at most the tail of the last run. A line that does not parse
+    /// loses at most the step being written. A line that does not parse
     /// anywhere else is an error, and so is a file written by a newer format,
     /// both with [`std::io::ErrorKind::InvalidData`].
     ///
