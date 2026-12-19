@@ -29,7 +29,7 @@
 - Modify: `CHANGELOG.md`
 - Modify: `README.md`
 
-- [ ] Step 1: Create `tests/summarize_run.rs`:
+- [x] Step 1: Create `tests/summarize_run.rs`:
 
 `````rust
 //! Older steps of a run summarized once its requests get close to a limit.
@@ -318,8 +318,8 @@ async fn a_failed_summary_is_tried_again_and_the_run_goes_on() {
 }
 `````
 
-- [ ] Step 2: Run `cargo test --all-features --test summarize_run` and see it fail to compile, since `summarize_at` does not exist.
-- [ ] Step 3: Create `src/agent/summary.rs`:
+- [x] Step 2: Run `cargo test --all-features --test summarize_run` and see it fail to compile, since `summarize_at` does not exist.
+- [x] Step 3: Create `src/agent/summary.rs`:
 
 `````rust
 //! Replacing the older steps of a run with a summary in what the model sees.
@@ -543,7 +543,7 @@ mod tests {
 }
 `````
 
-- [ ] Step 4: Apply this diff to the existing source files with `git apply`:
+- [x] Step 4: Apply this diff to the existing source files with `git apply`:
 
 `````diff
 diff --git a/src/agent/conversation.rs b/src/agent/conversation.rs
@@ -993,7 +993,7 @@ index 8087739..c40da0f 100644
  
 `````
 
-- [ ] Step 5: Apply this diff to the docs with `git apply`:
+- [x] Step 5: Apply this diff to the docs with `git apply`:
 
 `````diff
 diff --git a/CHANGELOG.md b/CHANGELOG.md
@@ -1023,5 +1023,5 @@ index 5f52e66..63cb919 100644
  | Retrieval | Embeddings on OpenAI and Gemini, and an index an agent can search by meaning and by words together, in memory, in SQLite or in Postgres with pgvector, filtered by metadata |
 `````
 
-- [ ] Step 6: Run every command of the verify clause. They do not depend on each other, so run them at the same time with a separate `CARGO_TARGET_DIR` each.
-- [ ] Step 7: Commit the files listed above, and nothing else, with the message `Summarize older steps when a run gets close to the context limit`.
+- [x] Step 6: Run every command of the verify clause. They do not depend on each other, so run them at the same time with a separate `CARGO_TARGET_DIR` each.
+- [x] Step 7: Commit the files listed above, and nothing else, with the message `Summarize older steps when a run gets close to the context limit`.
