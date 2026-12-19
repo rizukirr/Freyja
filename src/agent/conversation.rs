@@ -470,10 +470,10 @@ impl<S: Storage> Conversation<S> {
     /// Whether the last run stopped before the model finished, so
     /// [`Conversation::resume`] has something to continue.
     ///
-    /// True when the last stored message is a user's, is a tool's result, or
-    /// is a model turn with calls still waiting. A message whose first model
-    /// call failed was never stored, so it is not what this reports on. A program that restarts asks
-    /// this to pick up where it died:
+    /// True when the last stored message is a user's, is a tool's result, or is
+    /// a model turn with calls still waiting. A message whose first model call
+    /// failed was never stored, so it is not what this reports on. A program
+    /// that restarts asks this to pick up where it died:
     ///
     /// ```no_run
     /// # async fn run(agent: freyja::Agent) -> Result<(), Box<dyn std::error::Error>> {
