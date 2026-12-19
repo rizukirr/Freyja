@@ -68,6 +68,9 @@ pub enum StreamEvent {
 /// place is easier to keep true than three.
 pub(super) const MAX_STREAM_BYTES: usize = crate::transport::MAX_BODY_BYTES;
 
+/// How much of a body that held no events its error quotes.
+const MAX_HEAD_BYTES: usize = 500;
+
 /// Where an [`EventStream`] gets its bytes.
 ///
 /// The test variant exists because `reqwest::Response` cannot be constructed
@@ -111,6 +114,10 @@ pub struct EventStream {
     closed: bool,
     /// Body bytes taken from the socket so far, across every frame.
     read: usize,
+    /// Whether an event with data has arrived.
+    started: bool,
+    /// The first bytes of the body, for the error when no event ever arrives.
+    head: Vec<u8>,
     /// The finished response a replaying stream hands back unchanged.
     replayed: Option<GenerateResponse>,
 }
@@ -131,6 +138,8 @@ impl EventStream {
             queued: std::collections::VecDeque::new(),
             closed: false,
             read: 0,
+            started: false,
+            head: Vec::new(),
             replayed: None,
         }
     }
@@ -175,6 +184,8 @@ impl EventStream {
             queued,
             closed: true,
             read: 0,
+            started: false,
+            head: Vec::new(),
             replayed: Some(response),
         }
     }
@@ -192,8 +203,17 @@ impl EventStream {
                 return Ok(None);
             }
             if !self.pump_frame()? && !self.pump_bytes().await? {
-                // The body ended: flush pending calls and emit Done.
                 self.closed = true;
+                // An endpoint can answer 200 with a plain error body. Without
+                // this it reads as an empty answer that was cut short.
+                if !self.started {
+                    let head = String::from_utf8_lossy(&self.head);
+                    return Err(Error::Stream {
+                        endpoint: self.endpoint.clone(),
+                        message: format!("the reply held no events: {:?}", head.trim()),
+                    });
+                }
+                // The body ended: flush pending calls and emit Done.
                 let mut events = Vec::new();
                 self.assembler.close(&mut events);
                 self.queued.extend(events);
@@ -225,6 +245,7 @@ impl EventStream {
         let Some(frame) = self.buffer.next_frame() else {
             return Ok(false);
         };
+        self.started |= !frame.data.is_empty();
         let mut deltas = Vec::new();
         // Cloned first: passing `&self.endpoint` would borrow `self` while
         // `self.decoder` is borrowed mutably.
@@ -279,6 +300,10 @@ impl EventStream {
                 message: format!("the stream grew past {MAX_STREAM_BYTES} bytes"),
             });
         }
+        if !self.started {
+            let room = MAX_HEAD_BYTES.saturating_sub(self.head.len());
+            self.head.extend_from_slice(&bytes[..bytes.len().min(room)]);
+        }
         self.buffer.push(bytes);
         self.check_buffer()
     }
@@ -317,6 +342,8 @@ impl EventStream {
             queued: std::collections::VecDeque::new(),
             closed: false,
             read: 0,
+            started: false,
+            head: Vec::new(),
             replayed: None,
         }
     }

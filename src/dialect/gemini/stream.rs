@@ -59,12 +59,23 @@ impl StreamDecoder for Decoder {
     fn decode(
         &mut self,
         frame: &SseFrame,
-        _provider: &std::sync::Arc<str>,
+        provider: &std::sync::Arc<str>,
         out: &mut Vec<RawDelta>,
     ) -> Result<(), Error> {
         let Ok(value) = serde_json::from_str::<Value>(&frame.data) else {
             return Ok(());
         };
+        // An overloaded model fails here, after a 200. Matched on the object
+        // rather than on `event_type`, since a gateway may leave that out.
+        if let Some(error) = value.get("error").filter(|error| !error.is_null()) {
+            return Err(Error::Stream {
+                endpoint: provider.clone(),
+                message: error["message"]
+                    .as_str()
+                    .unwrap_or("unknown streaming error")
+                    .to_string(),
+            });
+        }
         // This dialect repeats the event name inside the payload, so the SSE
         // event line is redundant and the body is the single source.
         let event = value["event_type"].as_str().unwrap_or_default();
