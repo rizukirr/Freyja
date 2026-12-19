@@ -205,3 +205,26 @@ async fn a_returned_string_reaches_the_model_as_text() {
         r#"{"zebra":1,"apple":2}"#
     );
 }
+
+mod elsewhere {
+    #![deny(missing_docs)]
+
+    #[freyja::tool(description = "Adds two numbers")]
+    pub fn add(a: i64, b: i64) -> i64 {
+        a + b
+    }
+
+    #[freyja::tool(description = "Doubles a number")]
+    pub(super) async fn double(value: i64) -> i64 {
+        value * 2
+    }
+}
+
+#[tokio::test]
+async fn a_tool_is_as_visible_as_its_function() {
+    let cx = freyja::Context::new();
+    let sum = freyja::Tool::call(&elsewhere::add, r#"{"a":2,"b":3}"#, &cx).await;
+    assert_eq!(sum.unwrap(), "5");
+    let doubled = freyja::Tool::call(&elsewhere::double, r#"{"value":4}"#, &cx).await;
+    assert_eq!(doubled.unwrap(), "8");
+}

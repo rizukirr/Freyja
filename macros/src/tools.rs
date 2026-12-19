@@ -97,7 +97,7 @@ pub(crate) fn expand(attributes: TokenStream, input: TokenStream) -> Result<Toke
     let strict = attributes.strict;
 
     function.sig.ident = implementation_name.clone();
-    function.vis = Visibility::Inherited;
+    let visibility = std::mem::replace(&mut function.vis, Visibility::Inherited);
 
     let schema = if strict {
         quote!(::freyja::strict_schema(schema))
@@ -164,8 +164,9 @@ pub(crate) fn expand(attributes: TokenStream, input: TokenStream) -> Result<Toke
                 .strict(#strict)
         }
 
+        #[doc(hidden)]
         #[allow(non_camel_case_types)]
-        struct #type_name;
+        #visibility struct #type_name;
 
         impl ::freyja::Tool for #type_name {
             fn name(&self) -> &str {
@@ -191,8 +192,9 @@ pub(crate) fn expand(attributes: TokenStream, input: TokenStream) -> Result<Toke
             }
         }
 
+        #[doc = #description]
         #[allow(non_upper_case_globals)]
-        const #name: #type_name = #type_name;
+        #visibility const #name: #type_name = #type_name;
     })
 }
 
