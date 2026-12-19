@@ -1,5 +1,5 @@
 use super::summary::{self, Summary};
-use super::{Agent, AgentEvent, Budget, Cancel, Cost, Decision, Run, StopReason, ToolCall};
+use super::{Agent, AgentEvent, Budget, Cancel, Cost, Decision, Inbox, Run, StopReason, ToolCall};
 use crate::{
     Context, Error, GenerateRequest, GenerateResponse, Message, OutputContent, ResponseStatus,
     State, Storage, ToolChoice, Usage,
@@ -29,6 +29,8 @@ pub(crate) struct Steps<'s> {
     pub(crate) cache: &'s mut HashMap<String, Value>,
     /// Messages the run sends that `storage` does not hold yet, oldest first.
     pub(crate) unsaved: Vec<Message>,
+    /// What the caller sends while the run goes on.
+    pub(crate) inbox: &'s Inbox,
 }
 
 impl Agent {
@@ -115,6 +117,19 @@ impl Agent {
         }
         *summary = Some(made);
         Ok(())
+    }
+
+    /// Adds `messages` from the inbox to the run, and saves them at once, so
+    /// they are in storage whatever happens to the request carrying them.
+    async fn deliver(
+        &self,
+        messages: Vec<Message>,
+        transcript: &mut Vec<Message>,
+        steps: &mut Steps<'_>,
+    ) -> Result<(), Error> {
+        transcript.extend(messages.iter().cloned());
+        steps.unsaved.extend(messages);
+        self.save(steps).await
     }
 
     /// Runs `run` as it is.
@@ -244,6 +259,14 @@ impl Agent {
                 break;
             }
 
+            // The caller's own message is still unsaved before the first
+            // reply, and saving it here would store it even when that first
+            // request fails. What arrived since waits one turn instead.
+            if steps.unsaved.is_empty() {
+                self.deliver(steps.inbox.take_sent(), &mut transcript, &mut steps)
+                    .await?;
+            }
+
             // Built anew from the whole transcript for every request. A message
             // shares its content, so this copies pointers, and text only where
             // an output is shortened.
@@ -360,14 +383,26 @@ impl Agent {
                 }
             }
 
-            if !response.has_tool_calls() {
-                answer = response.output_text();
-                stop = StopReason::Answered;
-                break;
-            }
-
             if turn == 0 && request.tool_choice == Some(ToolChoice::Required) {
                 request.tool_choice = Some(ToolChoice::Auto);
+            }
+
+            if !response.has_tool_calls() {
+                // Left in the inbox when the run cannot make another request,
+                // so this answer is returned instead of a limit.
+                let cancelled = cx.get::<Cancel>().is_some_and(Cancel::is_cancelled);
+                let next = if cancelled || turn + 1 == self.max_turns {
+                    Vec::new()
+                } else {
+                    steps.inbox.take_next()
+                };
+                if next.is_empty() {
+                    answer = response.output_text();
+                    stop = StopReason::Answered;
+                    break;
+                }
+                self.deliver(next, &mut transcript, &mut steps).await?;
+                continue;
             }
 
             // Owned, so the futures below do not borrow `response`.
