@@ -23,7 +23,7 @@
 - Modify: `src/storage/jsonl.rs:67-70`
 - Modify: `CHANGELOG.md:1-5`
 
-- [ ] Step 1: Create `tests/resume.rs`:
+- [x] Step 1: Create `tests/resume.rs`:
 
 ```rust
 //! A run that saves each step, and continues from the last one.
@@ -203,8 +203,8 @@ async fn a_dropped_send_leaves_its_call_waiting() {
 }
 ```
 
-- [ ] Step 2: Run `cargo test --test resume` and see the tests for saving before tools, for keeping finished steps, and for a dropped send fail. The other two may pass or fail.
-- [ ] Step 3: In `src/agent/run.rs`, add `Storage` to the `use crate::{...}` list, and add above `impl Agent`:
+- [x] Step 2: Run `cargo test --test resume` and see the tests for saving before tools, for keeping finished steps, and for a dropped send fail. The other two may pass or fail.
+- [x] Step 3: In `src/agent/run.rs`, add `Storage` to the `use crate::{...}` list, and add above `impl Agent`:
 
 ```rust
 /// Where a run saves its steps as they finish.
@@ -215,7 +215,7 @@ pub(crate) struct Steps<'s> {
 }
 ```
 
-- [ ] Step 4: Replace `run_loop` with:
+- [x] Step 4: Replace `run_loop` with:
 
 ```rust
     /// Runs the tool loop over `messages`. See `run_inner`.
@@ -243,7 +243,7 @@ pub(crate) struct Steps<'s> {
     }
 ```
 
-- [ ] Step 5: Change `run_inner`. Its signature becomes:
+- [x] Step 5: Change `run_inner`. Its signature becomes:
 
 ```rust
     pub(crate) async fn run_inner(
@@ -284,7 +284,7 @@ Replace `*messages = core::mem::take(&mut request.messages);` after the loop wit
         self.save(&mut steps).await?;
 ```
 
-- [ ] Step 6: Replace the doc comment's first two paragraphs on `run_inner` (from `Runs the tool loop over` to `behind.`) with:
+- [x] Step 6: Replace the doc comment's first two paragraphs on `run_inner` (from `Runs the tool loop over` to `behind.`) with:
 
 ```rust
     /// Runs the tool loop over `messages`, saving each step as it finishes.
@@ -296,7 +296,7 @@ Replace `*messages = core::mem::take(&mut request.messages);` after the loop wit
     /// later leaves every finished step for [`crate::Conversation::resume`].
 ```
 
-- [ ] Step 7: In `src/agent/conversation.rs`, import `use super::run::Steps;`. In `hand_off`, replace everything from `let before = history.len();` through the end of the `self.storage.append(...)` statement with:
+- [x] Step 7: In `src/agent/conversation.rs`, import `use super::run::Steps;`. In `hand_off`, replace everything from `let before = history.len();` through the end of the `self.storage.append(...)` statement with:
 
 ```rust
             let steps = Steps {
@@ -346,7 +346,7 @@ In `run`, replace everything from `let before = history.len();` to the end of th
 
 Correct the comment at the top of `run` that speaks of an append boundary: `turn` is held because it is compared with what `repair` left and then saved with the first reply.
 
-- [ ] Step 8: On `Conversation::send`, replace the paragraph starting `Loads from storage, repairs the transcript` with:
+- [x] Step 8: On `Conversation::send`, replace the paragraph starting `Loads from storage, repairs the transcript` with:
 
 ```rust
     /// Loads from storage, repairs the transcript, appends the turn and runs
@@ -358,8 +358,8 @@ Correct the comment at the top of `run` that speaks of an append boundary: `turn
     /// message again would repeat it.
 ```
 
-- [ ] Step 9: In `src/storage/jsonl.rs`, change the sentence about a final line so it says a crash loses at most the step being written.
-- [ ] Step 10: In `CHANGELOG.md`, add above `## 0.9.4 - 2026-12-18`:
+- [x] Step 9: In `src/storage/jsonl.rs`, change the sentence about a final line so it says a crash loses at most the step being written.
+- [x] Step 10: In `CHANGELOG.md`, add above `## 0.9.4 - 2026-12-18`:
 
 ```markdown
 ## Unreleased
@@ -369,8 +369,8 @@ Correct the comment at the top of `run` that speaks of an append boundary: `turn
 - A run saves each step to storage as it finishes: each model reply before its tools run, and each turn's tool results before the next model call. A run that fails after its first model call, or whose process dies, used to store nothing and now keeps every finished step. Sending the same message again after such a failure repeats it.
 ```
 
-- [ ] Step 11: Run `cargo fmt --all`, then `cargo test --all-features`, then `cargo clippy --workspace --all-targets --all-features -- -D warnings`.
-- [ ] Step 12: Commit as `Save each step of a run as it finishes`.
+- [x] Step 11: Run `cargo fmt --all`, then `cargo test --all-features`, then `cargo clippy --workspace --all-targets --all-features -- -D warnings`.
+- [x] Step 12: Commit as `Save each step of a run as it finishes`.
 
 ### Task 2: Resume continues from the last step → verify: `cargo test --all-features`, `cargo test -p freyja-sqlx --all-features`, `cargo clippy --workspace --all-targets --all-features -- -D warnings`, `cargo fmt --all --check` and `RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --all-features -p freyja` exit 0, and `git diff HEAD~1 -- tests` touches no file other than `tests/resume.rs`
 
