@@ -667,3 +667,85 @@ async fn a_slow_save_is_not_counted_as_model_time() {
 
 - [x] Step 9: Run `cargo fmt --all`, then every command of this task's verify clause.
 - [x] Step 10: Commit as `Resume a run from its last saved step`.
+
+### Task 3: A resumed run keeps the message that began it → verify: `cargo test --all-features`, `cargo clippy --workspace --all-targets --all-features -- -D warnings`, `cargo fmt --all --check` and `RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --all-features -p freyja` exit 0, and `git diff HEAD~1 -- tests` touches no file other than `tests/resume.rs`
+
+**Blocked by:** Task 2
+
+**Files:**
+- Modify: `src/agent/conversation.rs` (`resume_run`, the docs of `resume` and `unfinished`, and the free functions at the end)
+- Modify: `tests/resume.rs`
+
+- [ ] Step 1: Add to `tests/resume.rs`, with `HeuristicCounter` and `Window` added to the `use freyja::{...}` list:
+
+```rust
+/// Runs three tool turns, fails, resumes, and returns the roles of the
+/// request the resume made.
+async fn resumed_roles(memory: Window) -> Vec<Role> {
+    let model = Arc::new(
+        ScriptedModel::new()
+            .tool_call("act", json!({}))
+            .tool_call("act", json!({}))
+            .tool_call("act", json!({}))
+            .error(down())
+            .text("finished"),
+    );
+    let agent = Agent::new(model.clone())
+        .tool(Act::default())
+        .memory(memory);
+    let mut chat = agent.conversation(InMemoryStorage::new());
+    assert!(chat.send("the task").await.is_err());
+
+    chat.resume(|_| Decision::Allow).await.unwrap();
+
+    let sent = model.requests().pop().expect("a request").messages;
+    let task = Message::text(Role::User, "the task");
+    assert_eq!(sent.iter().filter(|message| **message == task).count(), 1);
+    sent.iter().map(|message| message.role).collect()
+}
+
+#[tokio::test]
+async fn a_window_cannot_drop_the_message_a_resumed_run_began_with() {
+    let one_step = [Role::User, Role::Assistant, Role::Tool];
+    assert_eq!(resumed_roles(Window::last(1)).await, one_step);
+    assert_eq!(
+        resumed_roles(Window::tokens(0, HeuristicCounter)).await,
+        one_step
+    );
+    assert_eq!(resumed_roles(Window::last(20)).await.len(), 7);
+}
+```
+
+- [ ] Step 2: Run `cargo test --test resume` and see the new test fail.
+- [ ] Step 3: In `src/agent/conversation.rs`, add above `unanswered`:
+
+```rust
+/// Puts the message that began the run back into `history` when the memory
+/// left it out, ahead of the steps it kept. A send never loses it, since the
+/// memory sees only what came before.
+fn keep_task(history: &mut Vec<Message>, task: Option<Message>) {
+    let Some(task) = task.filter(|task| !history.contains(task)) else {
+        return;
+    };
+    let at = history
+        .iter()
+        .position(|message| message.role == Role::Assistant)
+        .unwrap_or(history.len());
+    history.insert(at, task);
+}
+```
+
+In `resume_run`, inside the async block, replace `let mut history = self.recall(stored).await?;` with:
+
+```rust
+            let task = stored
+                .iter()
+                .rfind(|message| message.role == Role::User)
+                .cloned();
+            let mut history = self.recall(stored).await?;
+            keep_task(&mut history, task);
+```
+
+- [ ] Step 4: In the docs of `resume`, rewrap the over-long line so every line of the paragraph is at most 80 columns, and add the sentence `The agent's memory applies, but the message that began the run is always sent.` In the docs of `unfinished`, add after the sentence about the last stored message: `A message whose first model call failed was never stored, so it is not what this reports on.`
+- [ ] Step 5: Run `cargo fmt --all`, then every command of this task's verify clause.
+- [ ] Step 6: Commit as `Keep the message that began a run when it resumes`.
