@@ -11,6 +11,7 @@ Notable changes per release. Freyja is pre-1.0, so a minor version may break.
 - `Agent::tool_output_limit` sends the model at most so many bytes of each tool output, as its start and its end around a note saying how much is missing. `Agent::old_tool_output_limit` does the same for output older than the newest few turns that ran tools. Both apply to every request of a run, both are off unless set, and storage keeps the whole output.
 - `Agent::summarize_at` summarizes the older steps of a run when its next request would reach a number of tokens, so a long run stays within the model's context. The latest user message and the newest steps are sent as they are, each summary builds on the one before, and its cost counts against the run's budgets. Storage keeps every step, and a later send or `Conversation::resume` reuses the summary.
 - `Conversation::inbox` returns an `Inbox`, a handle for talking to a conversation while it runs. `Inbox::send` gives the agent a message with its next model call, `Inbox::follow_up` queues one for when it would stop with an answer, and `Inbox::take` takes back what was not delivered.
+- A `#[tool]` function keeps its visibility, so a `pub fn` can be used as a tool from another module or crate.
 - `AgentEvent::ToolStart` tells a streaming caller that a tool is about to run, with its id, name and arguments.
 
 ### Changed
