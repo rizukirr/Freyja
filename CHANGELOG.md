@@ -11,10 +11,12 @@ Notable changes per release. Freyja is pre-1.0, so a minor version may break.
 - `Agent::tool_output_limit` sends the model at most so many bytes of each tool output, as its start and its end around a note saying how much is missing. `Agent::old_tool_output_limit` does the same for output older than the newest few turns that ran tools. Both apply to every request of a run, both are off unless set, and storage keeps the whole output.
 - `Agent::summarize_at` summarizes the older steps of a run when its next request would reach a number of tokens, so a long run stays within the model's context. The latest user message and the newest steps are sent as they are, each summary builds on the one before, and its cost counts against the run's budgets. Storage keeps every step, and a later send or `Conversation::resume` reuses the summary.
 - `Conversation::inbox` returns an `Inbox`, a handle for talking to a conversation while it runs. `Inbox::send` gives the agent a message with its next model call, `Inbox::follow_up` queues one for when it would stop with an answer, and `Inbox::take` takes back what was not delivered.
+- `AgentEvent::ToolStart` tells a streaming caller that a tool is about to run, with its id, name and arguments.
 
 ### Changed
 
 - A run saves each step to storage as it finishes: each model reply before its tools run, and each turn's tool results before the next model call. A run that fails after its first model call, or whose process dies, used to store nothing and now keeps every finished step. Sending the same message again after such a failure repeats it. Continue with `Conversation::resume` instead.
+- `AgentEvent::ToolResult` arrives as soon as its tool finishes, not once every tool of the turn has. Events of one turn come in the order the tools finish, and their `id` says which call each belongs to. What the model sees and what is stored keep the order requested.
 
 ## 0.9.4 - 2026-12-18
 

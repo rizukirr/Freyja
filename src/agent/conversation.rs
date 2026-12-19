@@ -96,8 +96,9 @@ macro_rules! run_builder {
             #[doc = concat!("Streams every request of this ", $what, ".")]
             ///
             /// `on_event` sees the model's text, reasoning and tool calls as
-            /// they arrive, and each tool's result before it goes back to the
-            /// model. The returned [`Run`] and what is stored are the same as
+            /// they arrive, and each tool call as it starts and as it
+            /// finishes. The run waits while `on_event` runs, so keep it
+            /// quick. The returned [`Run`] and what is stored are the same as
             /// without streaming.
             pub fn stream(mut self, on_event: impl FnMut(AgentEvent) + Send + 'c) -> Self {
                 self.options.on_event = Some(Box::new(on_event));
@@ -447,6 +448,7 @@ impl<S: Storage> Conversation<S> {
     ///     .context(&cx)
     ///     .stream(|event| match event {
     ///         AgentEvent::Model(StreamEvent::TextDelta(text)) => print!("{text}"),
+    ///         AgentEvent::ToolStart { name, .. } => println!("[{name} started]"),
     ///         AgentEvent::ToolResult { name, output, .. } => println!("[{name}: {output}]"),
     ///         _ => {}
     ///     })

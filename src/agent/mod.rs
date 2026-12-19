@@ -140,11 +140,27 @@ pub enum AgentEvent {
     /// Something the model streamed, exactly as [`Model::stream`](crate::Model::stream) yields it.
     /// A tool call arrives here as [`StreamEvent::ToolCall`], before it runs.
     Model(StreamEvent),
-    /// A tool finished, and its output is about to go back to the model.
+    /// A tool is about to run.
     ///
-    /// Sent once every call the turn requested has finished, in the order the
-    /// model requested them. A denied or failed call is reported too, with the
-    /// text the model will see.
+    /// Sent when the call gets its turn, so one waiting for other calls to
+    /// finish is not reported yet. A call that runs no tool, because it was
+    /// denied, stopped or names no tool, gets only a
+    /// [`AgentEvent::ToolResult`].
+    ToolStart {
+        /// The id of the call, which its [`AgentEvent::ToolResult`] repeats.
+        id: String,
+        /// The tool that runs.
+        name: String,
+        /// The model's raw JSON arguments.
+        arguments: String,
+    },
+    /// A tool finished.
+    ///
+    /// Sent as soon as this call finishes, while other calls of the same turn
+    /// may still run, so the order is the one they finish in. The model gets
+    /// every result of the turn at once, in the order it requested them. A
+    /// denied or failed call is reported too, with the text the model will
+    /// see.
     ToolResult {
         /// The id of the call this answers.
         id: String,

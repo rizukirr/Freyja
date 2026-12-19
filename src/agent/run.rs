@@ -8,6 +8,7 @@ use futures_util::StreamExt;
 use serde_json::Value;
 use std::collections::HashMap;
 use std::future::Future;
+use std::sync::Mutex;
 
 /// How many tool calls one turn may run at once.
 ///
@@ -21,6 +22,22 @@ use std::future::Future;
 /// Nothing is refused: calls past the limit wait for a slot and answer in the
 /// order they were requested.
 const MAX_CONCURRENT_TOOL_CALLS: usize = 8;
+
+/// The caller's event callback, shared by the tool calls of one turn.
+///
+/// The calls run in one task and the lock is held only while the callback
+/// runs, so no call ever waits for it.
+type Events<'a> = Mutex<Option<&'a mut (dyn FnMut(AgentEvent) + Send + 'a)>>;
+
+/// Hands `event` to the callback, if there is one.
+fn emit(events: &Events<'_>, event: impl FnOnce() -> AgentEvent) {
+    let mut sink = events
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    if let Some(sink) = sink.as_deref_mut() {
+        sink(event());
+    }
+}
 
 /// Where a run saves its steps as they finish.
 pub(crate) struct Steps<'s> {
@@ -496,17 +513,22 @@ impl Agent {
             .map_or(Decision::Allow, |guard| guard(call, cx))
     }
 
-    /// Runs one turn's calls, concurrently and in order, and returns their
-    /// result messages and the first hook stop. `denials` holds, for each
-    /// call, why it may not run.
+    /// Runs one turn's calls concurrently, and returns their result messages
+    /// in the order requested and the first hook stop. `denials` holds, for
+    /// each call, why it may not run. `sink` hears of each call as it starts
+    /// and as it finishes.
     pub(crate) async fn run_calls(
         &self,
         calls: &[ToolCall],
         denials: Vec<Option<String>>,
         cx: &Context,
         usage: &mut Usage,
-        mut sink: Option<&mut (dyn FnMut(AgentEvent) + Send + '_)>,
+        sink: Option<&mut (dyn FnMut(AgentEvent) + Send + '_)>,
     ) -> (Vec<Message>, Option<String>) {
+        let events: Events<'_> = Mutex::new(match sink {
+            Some(sink) => Some(sink),
+            None => None,
+        });
         // Bounded rather than `join_all`, which starts every requested
         // call at once. How many a turn requests is the model's choice,
         // and a tool that opens a socket or a file handle turns that
@@ -521,7 +543,7 @@ impl Agent {
         let pending: Vec<_> = calls
             .iter()
             .zip(denials)
-            .map(|(call, denial)| self.dispatch(call, denial, cx))
+            .map(|(call, denial)| self.dispatch(call, denial, cx, &events))
             .collect();
         let outputs: Vec<(String, Option<String>, Option<Usage>)> =
             futures_util::stream::iter(pending)
@@ -537,13 +559,6 @@ impl Agent {
             }
             if tool_stop.is_none() {
                 tool_stop = stopped;
-            }
-            if let Some(sink) = sink.as_deref_mut() {
-                sink(AgentEvent::ToolResult {
-                    id: call.id.clone(),
-                    name: call.name.clone(),
-                    output: output.clone(),
-                });
             }
             messages.push(Message::tool_result(call.id.clone(), output));
         }
@@ -564,16 +579,35 @@ impl Agent {
         stream.into_response()
     }
 
-    /// Runs one requested call, turning every refusal and failure into text
-    /// for the model.
-    ///
-    /// The caller evaluates the guard and passes a denial, so no call reaches
-    /// a tool without passing it.
+    /// Runs one requested call with [`Agent::call_tool`], and reports its
+    /// output.
     async fn dispatch(
         &self,
         call: &ToolCall,
         denial: Option<String>,
         cx: &Context,
+        events: &Events<'_>,
+    ) -> (String, Option<String>, Option<Usage>) {
+        let done = self.call_tool(call, denial, cx, events).await;
+        emit(events, || AgentEvent::ToolResult {
+            id: call.id.clone(),
+            name: call.name.clone(),
+            output: done.0.clone(),
+        });
+        done
+    }
+
+    /// Runs one requested call, turning every refusal and failure into text
+    /// for the model.
+    ///
+    /// The caller evaluates the guard and passes a denial, so no call reaches
+    /// a tool without passing it.
+    async fn call_tool(
+        &self,
+        call: &ToolCall,
+        denial: Option<String>,
+        cx: &Context,
+        events: &Events<'_>,
     ) -> (String, Option<String>, Option<Usage>) {
         let ToolCall {
             name, arguments, ..
@@ -599,6 +633,11 @@ impl Agent {
         let run = async {
             match self.tools.iter().find(|tool| tool.name() == name.as_str()) {
                 Some(tool) => {
+                    emit(events, || AgentEvent::ToolStart {
+                        id: call.id.clone(),
+                        name: name.clone(),
+                        arguments: arguments.clone(),
+                    });
                     let (result, usage) = tool.call_metered(arguments, cx).await;
                     #[cfg(feature = "tracing")]
                     if result.is_err() {
