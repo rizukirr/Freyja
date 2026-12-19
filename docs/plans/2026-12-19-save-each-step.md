@@ -377,6 +377,7 @@ Correct the comment at the top of `run` that speaks of an append boundary: `turn
 **Blocked by:** Task 1
 
 **Files:**
+- Modify: `src/agent/run.rs` (the `after_model` timing in `run_inner`)
 - Modify: `src/agent/conversation.rs` (`pending`, `resume`, `resume_run`, `send` docs, and the free functions at the end)
 - Modify: `tests/resume.rs`
 - Modify: `CHANGELOG.md`
@@ -615,5 +616,54 @@ Wrap the `self.storage.append(results)` statement in `if !results.is_empty() { .
 and end the existing `### Changed` line with `Continue with Conversation::resume instead.`, the method name in backticks.
 
 - [ ] Step 7: In `README.md`, extend the Conversations row with `, and runs that save each step and continue after a failure or a crash`.
-- [ ] Step 8: Run `cargo fmt --all`, then every command of this task's verify clause.
-- [ ] Step 9: Commit as `Resume a run from its last saved step`.
+- [ ] Step 8: In `run_inner` in `src/agent/run.rs`, move `let elapsed = started.elapsed();` up to just before the comment `// Saved before the hooks and the tools`, so the duration `after_model` gets is the model call's and not the storage write's. Add this test to `tests/resume.rs`, with `Flow`, `GenerateResponse` and `Hook` added to the `use freyja::{...}` list. First read `src/agent/hook.rs` and match the trait's real `after_model` signature if it differs:
+
+```rust
+/// A backend whose writes take a while.
+struct Slow(Vec<Message>);
+
+impl Storage for Slow {
+    fn load(&mut self) -> StorageFuture<'_, Vec<Message>> {
+        self.0.load()
+    }
+
+    fn append(&mut self, messages: Vec<Message>) -> StorageFuture<'_, ()> {
+        Box::pin(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+            self.0.append(messages).await
+        })
+    }
+
+    fn clear(&mut self) -> StorageFuture<'_, ()> {
+        Storage::clear(&mut self.0)
+    }
+}
+
+/// Keeps how long the last model call was said to take.
+struct Timer(Arc<Mutex<std::time::Duration>>);
+
+impl Hook for Timer {
+    fn after_model(
+        &self,
+        _response: &GenerateResponse,
+        elapsed: std::time::Duration,
+        _cx: &Context,
+    ) -> Flow {
+        *self.0.lock().expect("not poisoned") = elapsed;
+        Flow::Continue
+    }
+}
+
+#[tokio::test]
+async fn a_slow_save_is_not_counted_as_model_time() {
+    let took = Arc::new(Mutex::new(std::time::Duration::MAX));
+    let agent = Agent::new(ScriptedModel::new().text("ok")).hook(Timer(took.clone()));
+
+    agent.conversation(Slow(Vec::new())).send("go").await.unwrap();
+
+    assert!(*took.lock().unwrap() < std::time::Duration::from_millis(200));
+}
+```
+
+- [ ] Step 9: Run `cargo fmt --all`, then every command of this task's verify clause.
+- [ ] Step 10: Commit as `Resume a run from its last saved step`.
