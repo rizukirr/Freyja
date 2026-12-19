@@ -157,3 +157,64 @@ async fn generate_does_not_request_sse() {
         "generate() must never request an event stream: {sent}"
     );
 }
+
+/// Sends one message over a server whose successful reply is `response`, and
+/// returns the error with how many messages were stored.
+async fn failed_send(dialect: Dialect, response: &'static str) -> (freyja::Error, usize) {
+    let (base, _request) = serve(&[response]);
+    let config = EndpointConfig::new(dialect, "local", base).default_model("test-model");
+    let mut chat =
+        freyja::Agent::new(Client::new(config, "key")).conversation(freyja::InMemoryStorage::new());
+    let error = chat
+        .send("Hi")
+        .stream(|_| {})
+        .await
+        .expect_err("an error in the reply is an error");
+    (error, chat.storage().messages().len())
+}
+
+#[tokio::test]
+async fn a_gemini_error_event_fails_the_send_and_stores_nothing() {
+    let (error, stored) = failed_send(
+        Dialect::Gemini,
+        "HTTP/1.1 200 OK\r\n\
+         Content-Type: text/event-stream\r\n\
+         Connection: close\r\n\r\n\
+         event: error\n\
+         data: {\"error\":{\"message\":\"high demand\",\"code\":\"service_unavailable\"},\"event_type\":\"error\"}\n\n",
+    )
+    .await;
+
+    assert!(
+        matches!(&error, freyja::Error::Stream { endpoint, message }
+            if &**endpoint == "local" && message == "high demand"),
+        "{error:?}"
+    );
+    assert_eq!(stored, 0);
+}
+
+#[tokio::test]
+async fn a_reply_with_no_events_fails_the_send_and_stores_nothing() {
+    for dialect in [
+        Dialect::Gemini,
+        Dialect::OpenAiChat,
+        Dialect::OpenAiResponses,
+        Dialect::Anthropic,
+    ] {
+        // With and without a blank line after the body, which ends a frame.
+        for response in [
+            "HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n{\"error\":{\"message\":\"high demand\"}}",
+            "HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n{\"error\":{\"message\":\"high demand\"}}\n\n",
+            "HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n",
+            "HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n: keepalive\n\n",
+        ] {
+            let (error, stored) = failed_send(dialect, response).await;
+            assert!(
+                matches!(&error, freyja::Error::Stream { message, .. }
+                    if message.contains("no events")),
+                "{dialect:?}: {error:?}"
+            );
+            assert_eq!(stored, 0, "{dialect:?}");
+        }
+    }
+}

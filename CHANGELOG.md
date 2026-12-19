@@ -18,6 +18,11 @@ Notable changes per release. Freyja is pre-1.0, so a minor version may break.
 - A run saves each step to storage as it finishes: each model reply before its tools run, and each turn's tool results before the next model call. A run that fails after its first model call, or whose process dies, used to store nothing and now keeps every finished step. Sending the same message again after such a failure repeats it. Continue with `Conversation::resume` instead.
 - `AgentEvent::ToolResult` arrives as soon as its tool finishes, not once every tool of the turn has. Events of one turn come in the order the tools finish, and their `id` says which call each belongs to. What the model sees and what is stored keep the order requested.
 
+### Fixed
+
+- A Gemini error sent inside a stream, as when the model is overloaded, is now `Error::Stream`. It used to come back as an empty answer with `StopReason::Incomplete`, which was also stored, so `Conversation::resume` found nothing to continue.
+- On every provider, a successful streaming reply with no events in it, such as a plain JSON error body, is now `Error::Stream` quoting the start of the body, instead of an empty answer.
+
 ## 0.9.4 - 2026-12-18
 
 OpenTelemetry: with the `tracing` feature, a run exports as an agent span with a span per model call and per tool call, following the GenAI semantic conventions.
