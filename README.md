@@ -81,6 +81,16 @@ async fn main() -> Result<(), freyja::Error> {
 
 `ResponseFormat::of` derives a strict schema from the type, and doc comments become descriptions the model reads. Tools still work alongside it, so the agent can look things up before it answers.
 
+## Use it with a coding agent
+
+Freyja has a skill that teaches a coding agent to write Freyja code. It is one `SKILL.md` in the open [Agent Skills](https://agentskills.io) format, so the same files work in OpenCode, Claude Code, Codex, Cursor, Gemini CLI, GitHub Copilot, Hermes Agent and others. Run this in your project and pick your agents:
+
+```bash
+npx skills add rizukirr/Freyja
+```
+
+Without Node, copy [`skills/freyja`](skills/freyja) to `.agents/skills/freyja`, or to `.claude/skills/freyja` for Claude Code. Hermes Agent loads a project's skills only after you run `hermes skills trust` there.
+
 ## What it does
 
 | Area | What you get |
