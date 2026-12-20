@@ -14,6 +14,15 @@ Freyja is a Rust library for LLM calls and AI agents. You write one `Agent`, and
 
 This skill describes freyja 0.10. The API changes between minor versions, so check the version in `Cargo.lock` first. If it is not 0.10, read `https://docs.rs/freyja/<version>` and the [changelog](https://github.com/rizukirr/Freyja/blob/main/CHANGELOG.md) before using a name from here. Never guess a method name. If one is not in this skill, look it up in the docs.
 
+## Rules for the code you write
+
+Read [references/best-practices.md](references/best-practices.md) before you create a project, add a tool with side effects, or put an agent behind a server. The short version:
+
+- Write the smallest program that does the job. Use Freyja's own types and add no wrapper, trait or layer around them. Put the agent in one `build_agent(model)` function, so the app and the tests share it.
+- Allow tools by name in a guard and let every other one ask. Check arguments inside the tool. Set `max_turns` and a budget.
+- Share one `Client` and one `Agent`, never block inside a tool, and keep tool output short.
+- Handle every error and every `StopReason`. Leave no made-up data, hidden failure or unfinished step without telling the user.
+
 ## Set up
 
 ```bash
@@ -61,6 +70,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 `agent.ask("...")` answers one message and remembers nothing. Use `agent.conversation(storage)` for anything with more than one message.
 
+A real app needs two more things, both in [references/long-runs.md](references/long-runs.md): `Retry` around the client, so one failed call does not end the work, and a memory or `summarize_at`, so a chat that keeps growing still fits the model.
+
 ## Choose a provider
 
 | Provider | Client | Key variable |
@@ -100,7 +111,7 @@ fn clients() -> Result<(), Error> {
 
 ## Write tools
 
-- `#[tool(description = "...")]` goes on a free function, sync or `async`. Methods, generics and destructured parameters do not compile.
+- `#[tool(description = "...")]` goes on a free function, sync or `async`. Methods, generics and destructured parameters do not compile. Write `pub fn` when the tool is used from another file, because the tool gets the function's visibility.
 - The description is what the model reads to decide when to call it. Say when to use it and what it returns.
 - Return `Result<T, E>` for anything that can fail. `Result<String, String>` is fine, since any `E` that implements `Display` works. The model reads the error text and can recover. Spell out `Result<...>` in the signature, because the macro does not see through a type alias.
 - Argument types need `Deserialize` and `JsonSchema`. Return types need `Serialize`. A `String` is sent as plain text.
@@ -178,6 +189,11 @@ Put a guard on every tool that spends money, deletes, sends or runs a command. `
 ```rust,no_run
 use freyja::{Agent, Client, Conversation, Decision, Error, Run, StopReason, Storage, tool};
 
+#[tool(description = "Looks up an order by its id and returns its status")]
+fn lookup_order(order_id: String) -> String {
+    format!("{order_id}: delivered")
+}
+
 #[tool(description = "Refunds an order in full. A person approves it first")]
 fn refund_order(order_id: String) -> String {
     format!("refunded {order_id}")
@@ -185,10 +201,11 @@ fn refund_order(order_id: String) -> String {
 
 fn build(client: Client) -> Agent {
     Agent::new(client)
+        .tool(lookup_order)
         .tool(refund_order)
         .guard(|call, _cx| match call.name.as_str() {
-            "refund_order" => Decision::Ask,
-            _ => Decision::Allow,
+            "lookup_order" => Decision::Allow,
+            _ => Decision::Ask,
         })
 }
 
@@ -257,6 +274,7 @@ The full docs are listed for agents at https://rizukirr.github.io/freyja-web/llm
 
 ## Before you say it is done
 
-1. Run `cargo check`, then `cargo clippy`.
+1. Run `cargo fmt`, `cargo check` and `cargo clippy`, and fix every warning.
 2. Run a test with `ScriptedModel`. It needs no key and costs nothing.
-3. Ask the user before any run that calls a paid model, and keep the prompt short.
+3. Go through the review list at the end of [references/best-practices.md](references/best-practices.md).
+4. Ask the user before any run that calls a paid model, and keep the prompt short.

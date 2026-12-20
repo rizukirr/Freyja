@@ -2,7 +2,7 @@
 
 ## Save a chat to a file
 
-`JsonlStorage::open` creates the file or continues the one that is there. One file is one conversation. Check an id from a client before putting it in the path.
+`JsonlStorage::open` creates the file or continues the one that is there. It does not create the folder, so do that first. One file is one conversation. Check an id from a client before putting it in the path.
 
 Every step is saved as it finishes. After a crash or an `Err`, `unfinished` says whether there is work to continue, and `resume` continues it without running finished tools again.
 
@@ -23,7 +23,9 @@ async fn work(agent: Agent) -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-`resume` asks the closure about each call that has no result. Such a call may already have done its work before the crash, so return `Decision::Allow` only for tools that are safe to run twice. The closure is also asked about calls the guard paused, so show those to a person.
+`resume` asks the closure about each call that has no result. Such a call may already have done its work before the crash, so return `Decision::Allow` only for tools that are safe to run twice. Never tell the model or the user that it "was not run", because nobody knows. The closure is also asked about calls the guard paused, so show those to a person. A chat that waits for approval counts as unfinished too.
+
+In a chat app, print an `Err` from `send` or `resume` and keep the loop going. Do not let `?` end the program, and continue with `resume` when `unfinished` is true.
 
 ## Retries, a backup model and limits
 

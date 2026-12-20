@@ -1,6 +1,7 @@
 //! Checks for the agent skill in `skills/freyja`.
 
 #[doc = include_str!("../../skills/freyja/SKILL.md")]
+#[doc = include_str!("../../skills/freyja/references/best-practices.md")]
 #[doc = include_str!("../../skills/freyja/references/long-runs.md")]
 #[doc = include_str!("../../skills/freyja/references/data-and-agents.md")]
 #[doc = include_str!("../../skills/freyja/references/testing.md")]
