@@ -87,6 +87,8 @@ jobs:
       - run: cargo test --all-features
       # A crate with freyja as its only dependency, as a user's would be.
       - run: cargo test -p downstream
+      # Every Rust example in the agent skill, and the version it names.
+      - run: cargo test -p skill-check
       # SQLite runs here. Postgres and MySQL skip with no POSTGRES_URL or
       # MYSQL_URL.
       - run: cargo test -p freyja-sqlx --all-features

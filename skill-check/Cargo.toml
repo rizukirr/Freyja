@@ -1,0 +1,17 @@
+# Compiles every Rust example in `skills/freyja` as a doctest, so the skill
+# cannot fall behind the API. Run with `cargo test -p skill-check`.
+[package]
+name = "skill-check"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dev-dependencies]
+freyja = { path = ".." }
+freyja-mcp = { path = "../mcp" }
+freyja-sqlx = { path = "../sqlx", features = ["sqlite"] }
+schemars = "1.2.2"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.157"
+sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "time"] }

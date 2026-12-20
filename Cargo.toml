@@ -16,10 +16,10 @@ keywords = ["llm", "ai", "agent", "openai", "anthropic"]
 categories = ["api-bindings", "asynchronous"]
 # Repository furniture is not part of the crate. Everything else ships,
 # including the README and tests. The docs live on the website.
-exclude = [".github/", ".gitignore"]
+exclude = [".github/", ".gitignore", "skills/"]
 
 [workspace]
-members = ["macros", "downstream", "sqlx", "mcp"]
+members = ["macros", "downstream", "skill-check", "sqlx", "mcp"]
 
 
 # The library itself needs only serialization and HTTP. It exposes `async fn`
