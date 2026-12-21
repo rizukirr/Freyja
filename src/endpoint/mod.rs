@@ -2,7 +2,7 @@
 
 mod presets;
 
-pub use presets::EndpointPreset;
+pub use presets::Preset;
 
 use crate::dialect::Dialect;
 use crate::error::Error;
@@ -28,7 +28,7 @@ pub enum Auth {
     /// actually goes to differs from what `url()` reports by this one
     /// parameter, and that is the trade deliberately made.
     ///
-    /// An [`EndpointConfig::query`] entry of the same name is replaced, so the
+    /// An [`Client::query`](crate::Client::query) entry of the same name is replaced, so the
     /// credential wins a collision the way header auth does.
     Query(&'static str),
     /// No credentials at all, for local runtimes like Ollama.
@@ -58,12 +58,12 @@ pub enum TokenLimitField {
 /// default when the caller does not say.
 ///
 /// ```
-/// use freyja::{Auth, EndpointConfig, Dialect};
+/// use freyja::{Auth, Client, Dialect};
 ///
-/// let config = EndpointConfig::new(Dialect::Anthropic, "Z.ai", "https://api.z.ai/api/anthropic/v1")
-///     .api_key_env("ZAI_API_KEY")
+/// let client = Client::new(Dialect::Anthropic, "https://api.z.ai/api/anthropic/v1")
+///     .label("Z.ai")
 ///     .default_model("glm-4.6");
-/// assert_eq!(config.auth, Auth::Header("x-api-key"));
+/// assert_eq!(client.config().auth, Auth::Header("x-api-key"));
 /// ```
 #[derive(Clone)]
 #[non_exhaustive]
@@ -77,7 +77,7 @@ pub struct EndpointConfig {
     pub base_url: String,
     /// How to present credentials.
     pub auth: Auth,
-    /// Environment variable holding the key, for [`crate::Client::from_env`].
+    /// Environment variable holding the key, for [`crate::Client::from_preset`].
     pub api_key_env: Option<&'static str>,
     /// Model used when [`GenerateRequest::model`] is unset.
     ///
@@ -86,7 +86,7 @@ pub struct EndpointConfig {
     pub default_model: Option<String>,
     /// Extra headers, for gateways that want attribution or routing hints.
     ///
-    /// Reach for [`EndpointConfig::auth`] to carry a credential, not this: the
+    /// Reach for [`Client::auth`](crate::Client::auth) to carry a credential, not this: the
     /// API key is redacted everywhere Freyja prints itself, and a header value
     /// is only redacted when its *name* gives it away. See this type's `Debug`.
     pub extra_headers: Vec<(String, String)>,
@@ -104,7 +104,7 @@ pub struct EndpointConfig {
     /// escaping are not the caller's problem.
     ///
     /// Redacted in `Debug` on the same name heuristic as `extra_headers`, and
-    /// with the same advice: a credential belongs in [`EndpointConfig::auth`].
+    /// with the same advice: a credential belongs in [`Client::auth`](crate::Client::auth).
     pub query: Vec<(String, String)>,
     /// Header names the caller has classified as credentials, lowercased.
     ///
@@ -114,12 +114,12 @@ pub struct EndpointConfig {
     /// [`EndpointConfig::extra_headers`] keeps what the caller wrote, since
     /// that is what goes on the wire.
     ///
-    /// [`EndpointConfig::secret_query`] is not lowercased, because a query
+    /// [`Client::secret_query`](crate::Client::secret_query) is not lowercased, because a query
     /// parameter name is case-sensitive and `Key` and `key` really are two
     /// parameters.
     ///
-    /// Populated by [`EndpointConfig::secret_header`]. Kept apart from
-    /// [`EndpointConfig::secret_query`] so classifying a name in one place
+    /// Populated by [`Client::secret_header`](crate::Client::secret_header). Kept apart from
+    /// [`Client::secret_query`](crate::Client::secret_query) so classifying a name in one place
     /// says nothing about the other: a header and a query parameter that
     /// happen to share a name are different values.
     ///
@@ -133,9 +133,9 @@ pub struct EndpointConfig {
     /// Query parameter names the caller has classified as credentials.
     ///
     /// The companion to [`EndpointConfig::secret_headers`], populated by
-    /// [`EndpointConfig::secret_query`]. [`EndpointConfig::is_secret_query`]
+    /// [`Client::secret_query`](crate::Client::secret_query). [`EndpointConfig::is_secret_query`]
     /// is the whole question, and it counts one source this one does not: the
-    /// parameter [`EndpointConfig::auth`] uses under [`Auth::Query`].
+    /// parameter [`Client::auth`](crate::Client::auth) uses under [`Auth::Query`].
     pub secret_query: HashSet<String>,
     /// Extra body fields, for what this endpoint wants on every request.
     ///
@@ -155,7 +155,7 @@ pub struct EndpointConfig {
     /// [`TokenLimitField::MaxCompletionTokens`] instead.
     pub token_limit_field: TokenLimitField,
     /// Whether to ask the endpoint to cache the prompt, on the dialects that
-    /// need asking. On by default. See [`EndpointConfig::prompt_cache`].
+    /// need asking. On by default. See [`Client::prompt_cache`](crate::Client::prompt_cache).
     pub prompt_cache: bool,
 }
 
@@ -199,8 +199,8 @@ pub(crate) fn is_secret_name(name: &str) -> bool {
 /// verbatim and undo the redaction one field over.
 ///
 /// Names are always shown. A value is withheld when the caller classified it
-/// with [`EndpointConfig::secret_header`] or [`EndpointConfig::secret_query`],
-/// when it is the query parameter this endpoint's [`EndpointConfig::auth`]
+/// with [`Client::secret_header`](crate::Client::secret_header) or [`Client::secret_query`](crate::Client::secret_query),
+/// when it is the query parameter this endpoint's [`Client::auth`](crate::Client::auth)
 /// uses, or when its name contains `auth`, `key`, `token`, `secret`, `cookie`
 /// or `password`. The last of those is a heuristic and stated as one: it
 /// cannot know that `x-acme-passport` is a credential, which is why the first
@@ -251,7 +251,11 @@ impl fmt::Debug for EndpointConfig {
 
 impl EndpointConfig {
     /// Creates a config with the dialect's conventional auth style.
-    pub fn new(dialect: Dialect, name: impl Into<Arc<str>>, base_url: impl Into<String>) -> Self {
+    pub(crate) fn new(
+        dialect: Dialect,
+        name: impl Into<Arc<str>>,
+        base_url: impl Into<String>,
+    ) -> Self {
         Self {
             dialect,
             name: name.into(),
@@ -271,19 +275,19 @@ impl EndpointConfig {
     }
 
     /// Overrides how credentials are presented.
-    pub fn auth(mut self, auth: Auth) -> Self {
+    pub(crate) fn auth(mut self, auth: Auth) -> Self {
         self.auth = auth;
         self
     }
 
     /// Names the environment variable holding the key.
-    pub fn api_key_env(mut self, variable: &'static str) -> Self {
+    pub(crate) fn api_key_env(mut self, variable: &'static str) -> Self {
         self.api_key_env = Some(variable);
         self
     }
 
     /// Sets the model used when a request does not name one.
-    pub fn default_model(mut self, model: impl Into<String>) -> Self {
+    pub(crate) fn default_model(mut self, model: impl Into<String>) -> Self {
         self.default_model = Some(model.into());
         self
     }
@@ -291,32 +295,36 @@ impl EndpointConfig {
     /// Adds an extra header sent with every request.
     ///
     /// For attribution and routing. A credential belongs in
-    /// [`EndpointConfig::auth`], which is redacted unconditionally; a value
+    /// [`Client::auth`](crate::Client::auth), which is redacted unconditionally; a value
     /// left here is redacted only if its name says what it is.
-    pub fn header(mut self, name: impl Into<String>, value: impl Into<String>) -> Self {
+    pub(crate) fn header(mut self, name: impl Into<String>, value: impl Into<String>) -> Self {
         self.extra_headers.push((name.into(), value.into()));
         self
     }
 
     /// Adds an extra header whose value is a credential.
     ///
-    /// The same as [`EndpointConfig::header`] on the wire. The difference is
+    /// The same as [`Client::header`](crate::Client::header) on the wire. The difference is
     /// what Freyja prints: this value is withheld from `Debug` and from error
     /// messages whatever the name looks like, so a second credential no longer
     /// depends on its name resembling one.
     ///
     /// ```
-    /// use freyja::{EndpointConfig, Dialect};
+    /// use freyja::{Client, Dialect};
     ///
-    /// let config = EndpointConfig::new(Dialect::OpenAiChat, "gw", "https://gw.test/v1")
+    /// let client = Client::new(Dialect::OpenAiChat, "https://gw.test/v1")
     ///     .header("x-acme-tenant", "engineering")
     ///     .secret_header("x-acme-passport", "live-value");
     ///
-    /// let printed = format!("{config:?}");
+    /// let printed = format!("{:?}", client.config());
     /// assert!(!printed.contains("live-value"));
     /// assert!(printed.contains("engineering"));
     /// ```
-    pub fn secret_header(mut self, name: impl Into<String>, value: impl Into<String>) -> Self {
+    pub(crate) fn secret_header(
+        mut self,
+        name: impl Into<String>,
+        value: impl Into<String>,
+    ) -> Self {
         let name = name.into();
         // Lowercased in the set and left alone in the header, because the name
         // is case-insensitive to match on and is the caller's to spell on the
@@ -328,21 +336,17 @@ impl EndpointConfig {
     /// Replaces the path [`Dialect::path`] would supply.
     ///
     /// ```
-    /// use freyja::{EndpointConfig, Dialect};
+    /// use freyja::{Client, Dialect};
     ///
-    /// let config = EndpointConfig::new(
-    ///         Dialect::OpenAiChat,
-    ///         "Azure",
-    ///         "https://acme.openai.azure.com",
-    ///     )
+    /// let client = Client::new(Dialect::OpenAiChat, "https://acme.openai.azure.com")
     ///     .path("/openai/deployments/gpt4/chat/completions")
     ///     .query("api-version", "2024-02-01");
     /// assert_eq!(
-    ///     config.url(),
+    ///     client.config().url(),
     ///     "https://acme.openai.azure.com/openai/deployments/gpt4/chat/completions?api-version=2024-02-01"
     /// );
     /// ```
-    pub fn path(mut self, path: impl Into<String>) -> Self {
+    pub(crate) fn path(mut self, path: impl Into<String>) -> Self {
         self.path = Some(path.into());
         self
     }
@@ -350,21 +354,25 @@ impl EndpointConfig {
     /// Adds a query parameter sent with every request.
     ///
     /// Percent-encoded on the way out, so the value is written as it means to
-    /// be read. A credential belongs in [`EndpointConfig::auth`].
-    pub fn query(mut self, name: impl Into<String>, value: impl Into<String>) -> Self {
+    /// be read. A credential belongs in [`Client::auth`](crate::Client::auth).
+    pub(crate) fn query(mut self, name: impl Into<String>, value: impl Into<String>) -> Self {
         self.query.push((name.into(), value.into()));
         self
     }
 
     /// Adds a query parameter whose value is a credential.
     ///
-    /// The companion to [`EndpointConfig::secret_header`], and the same trade:
+    /// The companion to [`Client::secret_header`](crate::Client::secret_header), and the same trade:
     /// identical on the wire, withheld from everything Freyja prints.
     ///
-    /// The endpoint's own API key belongs in [`EndpointConfig::auth`], which
+    /// The endpoint's own API key belongs in [`Client::auth`](crate::Client::auth), which
     /// has [`Auth::Query`] for an endpoint that wants it in the URL. This is
     /// for a second credential beside it.
-    pub fn secret_query(mut self, name: impl Into<String>, value: impl Into<String>) -> Self {
+    pub(crate) fn secret_query(
+        mut self,
+        name: impl Into<String>,
+        value: impl Into<String>,
+    ) -> Self {
         let name = name.into();
         self.secret_query.insert(name.clone());
         self.query(name, value)
@@ -373,7 +381,7 @@ impl EndpointConfig {
     /// Whether this header's value must be withheld from anything Freyja prints.
     ///
     /// Two sources: what the caller classified with
-    /// [`EndpointConfig::secret_header`], and the name heuristic behind it.
+    /// [`Client::secret_header`](crate::Client::secret_header), and the name heuristic behind it.
     /// The heuristic stays because a caller who classifies nothing is still
     /// covered, and because it errs toward hiding, which is the right
     /// direction when the alternative is a key in a log.
@@ -384,11 +392,12 @@ impl EndpointConfig {
     /// keeping a copy of a rule that lives here.
     ///
     /// ```
-    /// use freyja::{Dialect, EndpointConfig};
+    /// use freyja::{Client, Dialect};
     ///
-    /// let config = EndpointConfig::new(Dialect::OpenAiChat, "gw", "https://gw.test/v1")
+    /// let client = Client::new(Dialect::OpenAiChat, "https://gw.test/v1")
     ///     .header("x-api-key", "live-key")
     ///     .secret_header("X-Acme-Passport", "live-value");
+    /// let config = client.config();
     ///
     /// // Nobody classified this name by hand.
     /// assert!(!config.secret_headers.contains("x-api-key"));
@@ -408,8 +417,8 @@ impl EndpointConfig {
     /// Freyja prints.
     ///
     /// Three sources, in order of certainty: what the caller classified with
-    /// [`EndpointConfig::secret_query`], the parameter this endpoint's
-    /// [`EndpointConfig::auth`] uses under [`Auth::Query`], and the name
+    /// [`Client::secret_query`](crate::Client::secret_query), the parameter this endpoint's
+    /// [`Client::auth`](crate::Client::auth) uses under [`Auth::Query`], and the name
     /// heuristic behind both.
     ///
     /// The auth source counts here and not in
@@ -417,12 +426,11 @@ impl EndpointConfig {
     /// says nothing about a header that happens to share its name.
     ///
     /// ```
-    /// use freyja::{Auth, Dialect, EndpointConfig};
+    /// use freyja::{Auth, Client, Dialect};
     ///
-    /// let config = EndpointConfig::new(Dialect::Gemini, "g", "https://x.test/v1")
-    ///     .auth(Auth::Query("key"));
+    /// let client = Client::new(Dialect::Gemini, "https://x.test/v1").auth(Auth::Query("key"));
     ///
-    /// assert!(config.is_secret_query("key"));
+    /// assert!(client.config().is_secret_query("key"));
     /// ```
     pub fn is_secret_query(&self, name: &str) -> bool {
         self.secret_query.contains(name)
@@ -437,21 +445,17 @@ impl EndpointConfig {
     /// and a request's own [`GenerateRequest::extra_for`] overrides it.
     ///
     /// ```
-    /// use freyja::{EndpointConfig, Dialect};
+    /// use freyja::{Client, Dialect};
     /// use serde_json::json;
     ///
-    /// let config = EndpointConfig::new(
-    ///     Dialect::Gemini,
-    ///     "Gemini",
-    ///     "https://generativelanguage.googleapis.com/v1beta",
-    /// )
+    /// let client = Client::new(Dialect::Gemini, "https://generativelanguage.googleapis.com/v1beta")
     /// .body(json!({"safety_settings": [{"category": "HARM_CATEGORY_HARASSMENT"}]}));
     /// ```
     ///
     /// # Panics
     ///
     /// If `fields` is not a JSON object.
-    pub fn body(mut self, fields: Value) -> Self {
+    pub(crate) fn body(mut self, fields: Value) -> Self {
         let Value::Object(fields) = fields else {
             panic!("body expects a JSON object, got {fields}");
         };
@@ -470,12 +474,12 @@ impl EndpointConfig {
     /// or for an endpoint speaking the dialect that rejects the field.
     ///
     /// ```
-    /// use freyja::EndpointPreset;
+    /// use freyja::{Client, Preset};
     ///
-    /// let config = EndpointPreset::Anthropic.config().prompt_cache(false);
-    /// assert!(!config.prompt_cache);
+    /// let client = Client::from_preset(Preset::Anthropic).prompt_cache(false);
+    /// assert!(!client.config().prompt_cache);
     /// ```
-    pub fn prompt_cache(mut self, on: bool) -> Self {
+    pub(crate) fn prompt_cache(mut self, on: bool) -> Self {
         self.prompt_cache = on;
         self
     }
@@ -487,16 +491,12 @@ impl EndpointConfig {
     /// that has:
     ///
     /// ```
-    /// use freyja::{EndpointConfig, Dialect, TokenLimitField};
+    /// use freyja::{Client, Dialect, TokenLimitField};
     ///
-    /// let config = EndpointConfig::new(
-    ///         Dialect::OpenAiChat,
-    ///         "OpenAI",
-    ///         "https://api.openai.com/v1",
-    ///     )
+    /// let client = Client::new(Dialect::OpenAiChat, "https://api.openai.com/v1")
     ///     .token_limit_field(TokenLimitField::MaxCompletionTokens);
     /// ```
-    pub fn token_limit_field(mut self, field: TokenLimitField) -> Self {
+    pub(crate) fn token_limit_field(mut self, field: TokenLimitField) -> Self {
         self.token_limit_field = field;
         self
     }
@@ -514,14 +514,14 @@ impl EndpointConfig {
     /// never appears here at all. That is the same trade, made once.
     ///
     /// ```
-    /// use freyja::{Dialect, EndpointConfig};
+    /// use freyja::{Client, Dialect};
     ///
-    /// let config = EndpointConfig::new(Dialect::OpenAiChat, "gw", "https://gw.test/v1")
+    /// let client = Client::new(Dialect::OpenAiChat, "https://gw.test/v1")
     ///     .query("tenant", "engineering")
     ///     .secret_query("passport", "pp-live");
     ///
     /// assert_eq!(
-    ///     config.url(),
+    ///     client.config().url(),
     ///     "https://gw.test/v1/chat/completions?tenant=engineering&passport=REDACTED"
     /// );
     /// ```

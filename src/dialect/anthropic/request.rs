@@ -391,11 +391,11 @@ mod tests {
     use super::*;
     use crate::dialect::anthropic::response::{Response, parse};
     use crate::model::{GenerateResponse, ResponseStatus};
-    use crate::{Dialect, EndpointPreset, Message};
+    use crate::{Dialect, Message, Preset};
 
     /// The shipped endpoint for this dialect, so tests cover the real defaults.
     fn config() -> EndpointConfig {
-        EndpointPreset::Anthropic.config()
+        Preset::Anthropic.config()
     }
 
     #[test]

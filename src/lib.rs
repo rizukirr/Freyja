@@ -6,9 +6,9 @@
 //!
 //! ```no_run
 //! # async fn run() -> Result<(), freyja::Error> {
-//! use freyja::{Agent, Client, EndpointPreset};
+//! use freyja::{Agent, Client, Preset};
 //!
-//! let client = Client::from_env(EndpointPreset::OpenAi)?;
+//! let client = Client::from_preset(Preset::OpenAi);
 //! let run = Agent::new(client).ask("Hello").await?;
 //!
 //! println!("{}", run.answer);
@@ -113,15 +113,15 @@ pub use agent::{
     Agent, AgentEvent, AgentTool, Asking, Budget, Cancel, Compact, Conversation, Cost, Decision,
     Flow, Hook, Inbox, Resuming, Run, Sending, StopReason, Team, ToolCall,
 };
+pub use client::Client;
 pub use client::batch::{Batch, BatchCounts, BatchOutcome, BatchRequest, BatchResult, BatchStatus};
 pub use client::error;
 pub use client::fallback::Fallback;
 pub use client::provider::{Model, ModelFuture};
 pub use client::recall::Recall;
 pub use client::retry::Retry;
-pub use client::{Client, Optional};
 pub use dialect::Dialect;
-pub use endpoint::{Auth, EndpointConfig, EndpointPreset, TokenLimitField};
+pub use endpoint::{Auth, EndpointConfig, Preset, TokenLimitField};
 pub use error::{Error, TransportError};
 pub use freyja_macros::tool;
 pub use memory::{

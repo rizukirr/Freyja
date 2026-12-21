@@ -297,10 +297,10 @@ fn flush<'a>(input: &mut Vec<InputItemWire<'a>>, role: Role, pending: &mut Vec<I
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{EndpointPreset, Message};
+    use crate::{Message, Preset};
 
     fn config() -> EndpointConfig {
-        EndpointPreset::OpenAi.config()
+        Preset::OpenAi.config()
     }
 
     fn audio(role: Role, part: InputContent) -> GenerateRequest {

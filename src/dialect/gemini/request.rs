@@ -399,7 +399,7 @@ mod tests {
     use crate::dialect::sse::SseFrame;
     use crate::dialect::stream::{RawDelta, StreamDecoder};
     use crate::model::{GenerateResponse, OutputContent, ResponseStatus, Usage};
-    use crate::{EndpointPreset, Message};
+    use crate::{Message, Preset};
 
     fn decode_all(frames: &[&str]) -> Vec<RawDelta> {
         let mut decoder = crate::dialect::gemini::Decoder::default();
@@ -535,7 +535,7 @@ mod tests {
 
     /// The shipped endpoint for this dialect, so tests cover the real defaults.
     fn config() -> EndpointConfig {
-        EndpointPreset::Gemini.config()
+        Preset::Gemini.config()
     }
 
     #[test]

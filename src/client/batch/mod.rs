@@ -220,10 +220,10 @@ fn ended(config: &EndpointConfig, batch: &Batch) -> Result<(), Error> {
 /// dialect does not speak.
 ///
 /// ```no_run
-/// use freyja::{BatchOutcome, BatchRequest, BatchStatus, Client, EndpointPreset, GenerateRequest, Message, Role};
+/// use freyja::{BatchOutcome, BatchRequest, BatchStatus, Client, Preset, GenerateRequest, Message, Role};
 ///
 /// # async fn run() -> Result<(), freyja::Error> {
-/// let client = Client::from_env(EndpointPreset::Anthropic)?;
+/// let client = Client::from_preset(Preset::Anthropic);
 /// let requests: Vec<BatchRequest> = ["a", "b"]
 ///     .into_iter()
 ///     .map(|id| BatchRequest::new(id, GenerateRequest::new().message(Message::text(Role::User, "hi"))))
@@ -247,6 +247,7 @@ impl Client {
     /// Nothing is sent when the batch is empty, an id is malformed or
     /// repeated, or a request is one [`Client::check`] refuses.
     pub async fn submit_batch(&self, requests: &[BatchRequest]) -> Result<Batch, Error> {
+        self.require_key()?;
         let family = family(&self.config)?;
         validate(&self.config, requests)?;
         match family {
@@ -257,6 +258,7 @@ impl Client {
 
     /// The batch `id` as the provider reports it now.
     pub async fn batch(&self, id: &str) -> Result<Batch, Error> {
+        self.require_key()?;
         let family = family(&self.config)?;
         let id = batch_id(&self.config, id)?;
         match family {
@@ -271,6 +273,7 @@ impl Client {
     /// not keep the order requests were sent in. Returns
     /// [`Error::InvalidRequest`] until the batch has ended.
     pub async fn batch_results(&self, id: &str) -> Result<Vec<BatchResult>, Error> {
+        self.require_key()?;
         let family = family(&self.config)?;
         let id = batch_id(&self.config, id)?;
         match family {
@@ -282,6 +285,7 @@ impl Client {
     /// Asks the provider to stop the batch `id`. Requests already answered
     /// keep their results.
     pub async fn cancel_batch(&self, id: &str) -> Result<Batch, Error> {
+        self.require_key()?;
         let family = family(&self.config)?;
         let id = batch_id(&self.config, id)?;
         match family {
@@ -325,11 +329,11 @@ impl Client {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::endpoint::EndpointPreset;
+    use crate::endpoint::Preset;
     use crate::model::{Message, Role};
 
     fn config() -> EndpointConfig {
-        EndpointPreset::Anthropic.config()
+        Preset::Anthropic.config()
     }
 
     fn request(id: &str) -> BatchRequest {
@@ -360,7 +364,7 @@ mod tests {
 
     #[test]
     fn gemini_is_refused() {
-        let error = family(&EndpointPreset::Gemini.config())
+        let error = family(&Preset::Gemini.config())
             .err()
             .map(|error| error.to_string());
         assert!(error.is_some_and(|message| message.contains(refusal::BATCH)));

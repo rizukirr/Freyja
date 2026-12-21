@@ -145,10 +145,10 @@ impl StreamDecoder for Decoder {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::EndpointPreset;
+    use crate::Preset;
 
     fn config() -> crate::endpoint::EndpointConfig {
-        EndpointPreset::OpenAi.config()
+        Preset::OpenAi.config()
     }
 
     /// Streaming must reproduce, part for part, what `parse()` builds from the

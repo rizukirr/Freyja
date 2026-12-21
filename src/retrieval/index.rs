@@ -119,9 +119,9 @@ impl Hit {
 ///
 /// ```no_run
 /// # async fn run() -> Result<(), freyja::Error> {
-/// use freyja::{Client, EndpointPreset, Index};
+/// use freyja::{Client, Preset, Index};
 ///
-/// let embedder = Client::from_env(EndpointPreset::OpenAi)?;
+/// let embedder = Client::from_preset(Preset::OpenAi);
 /// let index = Index::new(embedder, "text-embedding-3-small");
 /// index.add(["Refunds take five days.", "We ship to the EU and the US."]).await?;
 ///

@@ -19,11 +19,11 @@ use std::path::{Path, PathBuf};
 ///
 /// ```no_run
 /// use freyja::testing::Cassette;
-/// use freyja::{Agent, Client, EndpointPreset};
+/// use freyja::{Agent, Client, Preset};
 ///
 /// # async fn test() -> Result<(), Box<dyn std::error::Error>> {
 /// let model = Cassette::new("tests/fixtures/greeting.jsonl", || {
-///     Client::from_env(EndpointPreset::OpenAi)
+///     Ok(Client::from_preset(Preset::OpenAi))
 /// })?;
 /// let run = Agent::new(model).ask("hi").await?;
 /// # Ok(())

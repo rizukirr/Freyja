@@ -138,10 +138,10 @@ fn errored(config: &EndpointConfig, error: &Value) -> Error {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::endpoint::EndpointPreset;
+    use crate::endpoint::Preset;
 
     fn config() -> EndpointConfig {
-        EndpointPreset::Anthropic.config()
+        Preset::Anthropic.config()
     }
 
     #[test]

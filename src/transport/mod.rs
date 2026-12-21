@@ -41,7 +41,7 @@ fn same_origin(a: &reqwest::Url, b: &reqwest::Url) -> bool {
 /// which is a worse thing to debug than a redirect that says it was refused.
 ///
 /// A caller who supplies their own client through
-/// [`crate::Client::with_http_client`] gets `reqwest`'s default policy back,
+/// [`crate::Client::http_client`] gets `reqwest`'s default policy back,
 /// which is documented beside that constructor.
 fn same_origin_redirects() -> reqwest::redirect::Policy {
     reqwest::redirect::Policy::custom(|attempt| {

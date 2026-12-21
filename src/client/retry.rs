@@ -27,10 +27,10 @@ type Sleep = Arc<dyn Fn(Duration) -> Pin<Box<dyn Future<Output = ()> + Send>> + 
 /// Freyja picks no async runtime, so the caller hands over its sleep:
 ///
 /// ```no_run
-/// use freyja::{Agent, Client, EndpointPreset, Retry};
+/// use freyja::{Agent, Client, Preset, Retry};
 ///
 /// # fn run() -> Result<(), freyja::Error> {
-/// let client = Client::from_env(EndpointPreset::Gemini)?;
+/// let client = Client::from_preset(Preset::Gemini);
 /// let model = Retry::new(client, |wait| tokio::time::sleep(wait));
 /// let agent = Agent::new(model);
 /// # Ok(())

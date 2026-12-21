@@ -190,10 +190,10 @@ fn multipart(file: &[u8]) -> (Vec<u8>, String) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::endpoint::EndpointPreset;
+    use crate::endpoint::Preset;
 
     fn config() -> EndpointConfig {
-        EndpointPreset::OpenAi.config()
+        Preset::OpenAi.config()
     }
 
     #[test]

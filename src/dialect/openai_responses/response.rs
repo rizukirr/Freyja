@@ -142,7 +142,7 @@ pub(crate) fn parse(body: &str, config: &EndpointConfig) -> Result<GenerateRespo
 mod tests {
     use super::*;
     use crate::dialect::openai_responses::request::Request;
-    use crate::{EndpointPreset, GenerateRequest, Message, Role};
+    use crate::{GenerateRequest, Message, Preset, Role};
 
     /// The usage OpenAI returned for the second of two identical requests.
     #[test]
@@ -221,7 +221,7 @@ mod tests {
             .message(Message::text(Role::User, "What is 20 + 22?"))
             .message(response.to_message())
             .message(Message::tool_result("call_1", "42"));
-        let config = EndpointPreset::OpenAi.config();
+        let config = Preset::OpenAi.config();
         let json = serde_json::to_value(Request::build(&follow_up, &config).unwrap()).unwrap();
         let input = json["input"].as_array().unwrap();
 

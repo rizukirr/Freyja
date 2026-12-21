@@ -8,7 +8,7 @@ pub(crate) mod recall;
 pub(crate) mod retry;
 
 use crate::dialect::{Dialect, WireDialect};
-use crate::endpoint::{Auth, EndpointConfig};
+use crate::endpoint::{Auth, EndpointConfig, Preset, TokenLimitField};
 use crate::error::Error;
 use crate::model::*;
 use std::fmt;
@@ -22,9 +22,9 @@ use std::time::Duration;
 ///
 /// ```no_run
 /// # async fn run() -> Result<(), freyja::Error> {
-/// use freyja::{Client, GenerateRequest, Message, EndpointPreset, Role};
+/// use freyja::{Client, GenerateRequest, Message, Preset, Role};
 ///
-/// let client = Client::from_env(EndpointPreset::OpenAi)?;
+/// let client = Client::from_preset(Preset::OpenAi);
 /// let response = client
 ///     .generate(&GenerateRequest::new().message(Message::text(Role::User, "Hi")))
 ///     .await?;
@@ -46,7 +46,7 @@ pub struct Client {
 ///
 /// The HTTP client is named rather than printed, for the same reason one field
 /// over. `reqwest::Client`'s own `Debug` prints `default_headers` verbatim, so
-/// a client built by the caller and handed to [`Client::with_http_client`] --
+/// a client built by the caller and handed to [`Client::http_client`] --
 /// the documented way to share a pool or add a second credential -- would
 /// otherwise leak whatever auth header it was built with, and leak it past the
 /// name heuristic that guards [`EndpointConfig::extra_headers`].
@@ -66,38 +66,6 @@ impl fmt::Debug for Client {
     }
 }
 
-/// A value that can be left out: a `&str`, a `String`, or `None`.
-///
-/// Used by [`Client::custom`] for the endpoint name and the API key.
-pub trait Optional {
-    /// The value, or `None` when it was left out.
-    fn into_option(self) -> Option<String>;
-}
-
-impl Optional for &str {
-    fn into_option(self) -> Option<String> {
-        Some(self.to_owned())
-    }
-}
-
-impl Optional for &String {
-    fn into_option(self) -> Option<String> {
-        Some(self.clone())
-    }
-}
-
-impl Optional for String {
-    fn into_option(self) -> Option<String> {
-        Some(self)
-    }
-}
-
-impl Optional for Option<String> {
-    fn into_option(self) -> Option<String> {
-        self
-    }
-}
-
 /// The host and port of `base_url`, or the whole string when it does not
 /// parse as a URL.
 fn host_label(base_url: &str) -> String {
@@ -112,74 +80,176 @@ fn host_label(base_url: &str) -> String {
 }
 
 impl Client {
-    /// Creates a client with a pooled HTTP client and a 120 second inactivity
-    /// timeout.
+    /// Creates a client for any endpoint, with no key.
     ///
-    /// The timeout bounds silence, not total duration, so a slow generation is
-    /// not cut short. Use [`Client::with_http_client`] to impose a total cap.
+    /// Set one with [`Client::api_key`]. A local server such as llama.cpp or
+    /// Ollama needs none. The endpoint is labelled with the URL's host and
+    /// port until [`Client::label`] names it.
     ///
-    /// Accepts anything that converts into a [`EndpointConfig`], including a
-    /// [`crate::EndpointPreset`] preset.
-    pub fn new(config: impl Into<EndpointConfig>, api_key: impl Into<String>) -> Self {
-        Self::build(
-            config.into(),
-            Some(api_key.into()),
-            crate::transport::default_http(),
-        )
-    }
-
-    /// Creates a client for an endpoint Freyja does not ship, in one call.
-    ///
-    /// `name` labels the endpoint in error messages and in the `endpoint`
-    /// field of [`Error`]. Pass `None` to use the URL's host and port, such as
-    /// `localhost:8080`. `api_key` is the key, or `None` for a server that
-    /// needs none, such as a local llama.cpp or Ollama server. Reach for the
-    /// config builder directly when you also need a default model, a key
-    /// variable, extra headers, or a non-conventional auth style.
+    /// The default HTTP client has a 120 second inactivity timeout. It bounds
+    /// silence, not total duration, so a slow generation is not cut short. Use
+    /// [`Client::http_client`] to impose a total cap.
     ///
     /// ```no_run
     /// use freyja::{Client, Dialect};
     ///
-    /// let client = Client::custom(
-    ///     Dialect::OpenAiChat,
-    ///     "my-gateway",
-    ///     "https://gateway.internal/v1",
-    ///     std::env::var("GATEWAY_API_KEY").unwrap(),
-    /// );
+    /// # fn run() -> Result<(), std::env::VarError> {
+    /// let client = Client::new(Dialect::OpenAiChat, "https://api.deepseek.com/v1")
+    ///     .api_key(std::env::var("DEEPSEEK_API_KEY")?)
+    ///     .label("DeepSeek")
+    ///     .default_model("deepseek-chat");
     ///
-    /// let local = Client::custom(Dialect::OpenAiChat, None, "http://localhost:8080/v1", None);
+    /// let local = Client::new(Dialect::OpenAiChat, "http://localhost:8080/v1");
+    /// # Ok(())
+    /// # }
     /// ```
-    pub fn custom(
-        dialect: Dialect,
-        name: impl Optional,
-        base_url: impl Into<String>,
-        api_key: impl Optional,
-    ) -> Self {
+    pub fn new(dialect: Dialect, base_url: impl Into<String>) -> Self {
         let base_url = base_url.into();
-        let name = name.into_option().unwrap_or_else(|| host_label(&base_url));
+        let name = host_label(&base_url);
         Self::build(
             EndpointConfig::new(dialect, name, base_url),
-            api_key.into_option(),
+            None,
             crate::transport::default_http(),
         )
     }
 
-    /// Creates a client for an endpoint that needs no credentials, such as a
-    /// local Ollama or vLLM server.
-    pub fn without_key(config: impl Into<EndpointConfig>) -> Self {
-        Self::build(config.into(), None, crate::transport::default_http())
+    /// Creates a client for a provider Freyja ships, with its URL, dialect,
+    /// name and default model.
+    ///
+    /// The key is read from the preset's usual variable, such as
+    /// `ANTHROPIC_API_KEY`, when it is set and not empty. [`Client::api_key`]
+    /// overrides it. A client still without a key fails its first request
+    /// with [`Error::MissingApiKey`] naming the variable.
+    ///
+    /// ```no_run
+    /// use freyja::{Client, Preset};
+    ///
+    /// let client = Client::from_preset(Preset::Anthropic);
+    /// let overridden = Client::from_preset(Preset::Anthropic).api_key("sk-ant-...");
+    /// ```
+    pub fn from_preset(preset: Preset) -> Self {
+        let key = std::env::var(preset.api_key_env())
+            .ok()
+            .filter(|key| !key.is_empty());
+        Self::build(preset.config(), key, crate::transport::default_http())
     }
 
-    /// Creates a client over a caller-supplied HTTP client.
+    /// Fails with [`Error::MissingApiKey`] when the endpoint names a key
+    /// variable, as every preset does, and no key was found or set.
+    fn require_key(&self) -> Result<(), Error> {
+        match (&self.api_key, self.config.api_key_env) {
+            (None, Some(variable)) if self.config.auth != Auth::None => Err(Error::MissingApiKey {
+                endpoint: self.config.name.clone(),
+                variable: Some(variable.to_string()),
+            }),
+            _ => Ok(()),
+        }
+    }
+
+    /// Sets the API key, loaded from any source.
+    pub fn api_key(mut self, key: impl Into<String>) -> Self {
+        self.api_key = Some(key.into());
+        self
+    }
+
+    /// Names the endpoint in error messages and in [`Error`]'s `endpoint`
+    /// field, so logs show which server failed.
+    pub fn label(mut self, name: impl Into<std::sync::Arc<str>>) -> Self {
+        self.config.name = name.into();
+        self
+    }
+
+    /// Uses this HTTP client, to control timeouts, proxies or TLS, or to share
+    /// one connection pool with the rest of an application.
+    pub fn http_client(mut self, http: reqwest::Client) -> Self {
+        self.http = http;
+        self
+    }
+
+    /// Sets the model used when a request does not name one.
+    pub fn default_model(mut self, model: impl Into<String>) -> Self {
+        self.config = self.config.default_model(model);
+        self
+    }
+
+    /// Overrides how credentials are presented.
+    pub fn auth(mut self, auth: Auth) -> Self {
+        self.config = self.config.auth(auth);
+        self
+    }
+
+    /// Adds an extra header sent with every request.
     ///
-    /// Use this to control timeouts, proxies, TLS, or to share one pool with the
-    /// rest of your application.
-    pub fn with_http_client(
-        config: impl Into<EndpointConfig>,
-        api_key: impl Into<String>,
-        http: reqwest::Client,
-    ) -> Self {
-        Self::build(config.into(), Some(api_key.into()), http)
+    /// For attribution and routing. A credential belongs in
+    /// [`Client::auth`], which is redacted unconditionally. A value left here
+    /// is redacted only if its name says what it is.
+    pub fn header(mut self, name: impl Into<String>, value: impl Into<String>) -> Self {
+        self.config = self.config.header(name, value);
+        self
+    }
+
+    /// Adds an extra header whose value is a credential.
+    ///
+    /// The same as [`Client::header`] on the wire. This value is withheld from
+    /// `Debug` and from error messages whatever the name looks like.
+    pub fn secret_header(mut self, name: impl Into<String>, value: impl Into<String>) -> Self {
+        self.config = self.config.secret_header(name, value);
+        self
+    }
+
+    /// Replaces the path [`Dialect::path`] would supply.
+    pub fn path(mut self, path: impl Into<String>) -> Self {
+        self.config = self.config.path(path);
+        self
+    }
+
+    /// Adds a query parameter sent with every request.
+    ///
+    /// Percent-encoded on the way out. A credential belongs in
+    /// [`Client::auth`].
+    pub fn query(mut self, name: impl Into<String>, value: impl Into<String>) -> Self {
+        self.config = self.config.query(name, value);
+        self
+    }
+
+    /// Adds a query parameter whose value is a credential.
+    ///
+    /// The companion to [`Client::secret_header`]: identical on the wire,
+    /// withheld from everything Freyja prints.
+    pub fn secret_query(mut self, name: impl Into<String>, value: impl Into<String>) -> Self {
+        self.config = self.config.secret_query(name, value);
+        self
+    }
+
+    /// Adds body fields sent with every request to this endpoint.
+    ///
+    /// Deep-merged into the wire body, and a request's own
+    /// [`GenerateRequest::extra_for`] overrides it.
+    ///
+    /// # Panics
+    ///
+    /// If `fields` is not a JSON object.
+    pub fn body(mut self, fields: serde_json::Value) -> Self {
+        self.config = self.config.body(fields);
+        self
+    }
+
+    /// Whether to ask the endpoint to cache the prompt. On by default.
+    ///
+    /// Only [`Dialect::Anthropic`] needs asking, and it is sent on every
+    /// request. Turn it off for single requests that are never repeated, or
+    /// for an endpoint speaking that dialect that rejects the field.
+    pub fn prompt_cache(mut self, on: bool) -> Self {
+        self.config = self.config.prompt_cache(on);
+        self
+    }
+
+    /// Chooses which field carries the output token cap on a
+    /// [`Dialect::OpenAiChat`] endpoint, for one that has moved to
+    /// `max_completion_tokens`.
+    pub fn token_limit_field(mut self, field: TokenLimitField) -> Self {
+        self.config = self.config.token_limit_field(field);
+        self
     }
 
     fn build(config: EndpointConfig, api_key: Option<String>, http: reqwest::Client) -> Self {
@@ -187,35 +257,6 @@ impl Client {
             config,
             api_key,
             http,
-        }
-    }
-
-    /// Reads the API key from the endpoint's [`EndpointConfig::api_key_env`].
-    ///
-    /// Fails with [`Error::MissingApiKey`] when that variable is unset or
-    /// empty, or when the endpoint names none. An endpoint with
-    /// [`Auth::None`] needs no key and always succeeds.
-    pub fn from_env(config: impl Into<EndpointConfig>) -> Result<Self, Error> {
-        let config = config.into();
-        if config.auth == Auth::None {
-            return Ok(Self::build(config, None, crate::transport::default_http()));
-        }
-        let Some(variable) = config.api_key_env else {
-            return Err(Error::MissingApiKey {
-                endpoint: config.name.clone(),
-                variable: None,
-            });
-        };
-        match std::env::var(variable) {
-            Ok(key) if !key.is_empty() => Ok(Self::build(
-                config,
-                Some(key),
-                crate::transport::default_http(),
-            )),
-            _ => Err(Error::MissingApiKey {
-                endpoint: config.name.clone(),
-                variable: Some(variable.to_string()),
-            }),
         }
     }
 
@@ -235,14 +276,12 @@ impl Client {
     ///
     /// ```
     /// use freyja::{
-    ///     Client, GenerateRequest, Message, Error, EndpointPreset, ReasoningEffort, Role,
+    ///     Client, GenerateRequest, Message, Error, Preset, ReasoningEffort, Role,
     /// };
     ///
-    /// let client = Client::custom(
-    ///     EndpointPreset::Gemini.dialect(),
-    ///     "gemini",
+    /// let client = Client::new(
+    ///     Preset::Gemini.dialect(),
     ///     "https://generativelanguage.googleapis.com/v1beta",
-    ///     None,
     /// );
     /// let request = GenerateRequest::new()
     ///     .model("gemini-3.5-flash")
@@ -291,14 +330,14 @@ impl Client {
     /// comparing endpoints means checking the same request against each:
     ///
     /// ```
-    /// # use freyja::{Client, GenerateRequest, Message, EndpointPreset, Role, ToolChoice};
+    /// # use freyja::{Client, GenerateRequest, Message, Preset, Role, ToolChoice};
     /// # let request = GenerateRequest::new()
     /// #     .model("m")
     /// #     .message(Message::text(Role::User, "Hi"))
     /// #     .tool_choice(ToolChoice::Required);
-    /// let usable: Vec<_> = [EndpointPreset::OpenAi, EndpointPreset::Gemini]
+    /// let usable: Vec<_> = [Preset::OpenAi, Preset::Gemini]
     ///     .into_iter()
-    ///     .filter_map(|kind| Client::from_env(kind).ok())
+    ///     .map(Client::from_preset)
     ///     .filter(|client| client.check(&request).is_ok())
     ///     .collect();
     /// ```
@@ -312,6 +351,7 @@ impl Client {
 
     /// Sends a request and returns the normalized response.
     pub async fn generate(&self, request: &GenerateRequest) -> Result<GenerateResponse, Error> {
+        self.require_key()?;
         crate::dialect::with_dialect!(self.config.dialect, |provider| self
             .run(provider, request)
             .await)
@@ -336,9 +376,9 @@ impl Client {
     ///
     /// ```no_run
     /// # async fn run() -> Result<(), freyja::Error> {
-    /// use freyja::{Client, EmbedRequest, EndpointPreset, cosine_similarity};
+    /// use freyja::{Client, EmbedRequest, Preset, cosine_similarity};
     ///
-    /// let client = Client::from_env(EndpointPreset::OpenAi)?;
+    /// let client = Client::from_preset(Preset::OpenAi);
     /// let request = EmbedRequest::new("text-embedding-3-small", ["reset my password", "forgot my login"]);
     /// let embeddings = client.embed(&request).await?;
     /// let [a, b] = &embeddings.vectors[..] else { unreachable!() };
@@ -347,6 +387,7 @@ impl Client {
     /// # }
     /// ```
     pub async fn embed(&self, request: &crate::EmbedRequest) -> Result<crate::Embeddings, Error> {
+        self.require_key()?;
         let (path, body) = crate::dialect::embed::build(request, &self.config)?;
         let body = serde_json::to_vec(&body).map_err(|error| Error::InvalidRequest {
             endpoint: self.config.name.clone(),
@@ -442,15 +483,15 @@ impl Client {
     ///
     /// The default HTTP client bounds *inactivity*, not total duration, so a
     /// long generation is not cut short. A client supplied through
-    /// [`Client::with_http_client`] keeps whatever it was built with, set
+    /// [`Client::http_client`] keeps whatever it was built with, set
     /// `read_timeout` rather than `timeout` on it, or a long stream will be
     /// killed part-way.
     ///
     /// ```no_run
     /// # async fn run() -> Result<(), freyja::Error> {
-    /// use freyja::{Client, GenerateRequest, Message, EndpointPreset, Role, StreamEvent};
+    /// use freyja::{Client, GenerateRequest, Message, Preset, Role, StreamEvent};
     ///
-    /// let client = Client::from_env(EndpointPreset::OpenAi)?;
+    /// let client = Client::from_preset(Preset::OpenAi);
     /// let request = GenerateRequest::new().message(Message::text(Role::User, "Hi"));
     ///
     /// let mut stream = client.stream(&request).await?;
@@ -466,6 +507,7 @@ impl Client {
         &self,
         request: &GenerateRequest,
     ) -> Result<crate::stream::EventStream, Error> {
+        self.require_key()?;
         let wire = crate::dialect::with_dialect!(self.config.dialect, |provider| {
             let body = provider.build(request, &self.config)?.streaming();
             crate::transport::to_body(&body, request, &self.config)?
@@ -542,12 +584,13 @@ impl Client {
 mod tests {
     use super::*;
     use crate::dialect::{WireDialect, gemini, openai_chat};
-    use crate::endpoint::EndpointPreset;
     use serde_json::Value;
+
+    const LOCAL: &str = "http://localhost:11434/v1";
 
     #[test]
     fn debug_never_prints_the_api_key() {
-        let client = Client::new(EndpointPreset::OpenAi, "sk-secret-value");
+        let client = Client::from_preset(Preset::OpenAi).api_key("sk-secret-value");
         let rendered = format!("{client:?}");
 
         assert!(!rendered.contains("sk-secret-value"), "{rendered}");
@@ -555,8 +598,7 @@ mod tests {
 
         // The distinction between "no key" and "a key I will not show you"
         // stays visible, since it is the usual cause of a 401.
-        let local = EndpointConfig::new(Dialect::OpenAiChat, "local", "http://localhost:11434/v1");
-        let keyless = Client::without_key(local);
+        let keyless = Client::new(Dialect::OpenAiChat, LOCAL);
         assert!(format!("{keyless:?}").contains("<none>"));
     }
 
@@ -565,12 +607,13 @@ mod tests {
         // The client redacts its own key, then printed its config verbatim one
         // field over. A gateway wanting a second credential has nowhere else to
         // put it, so the redaction has to reach here too.
-        let config = EndpointConfig::new(Dialect::OpenAiChat, "gw", "https://gw.test/v1")
+        let client = Client::new(Dialect::OpenAiChat, "https://gw.test/v1")
+            .api_key("sk-primary")
             .header("x-gateway-token", "tok-secret-value")
             .header("Authorization", "Bearer sk-second-secret")
             .header("x-trace-id", "abc123");
 
-        let rendered = format!("{:?}", Client::new(config, "sk-primary"));
+        let rendered = format!("{client:?}");
 
         assert!(!rendered.contains("tok-secret-value"), "{rendered}");
         assert!(!rendered.contains("sk-second-secret"), "{rendered}");
@@ -585,9 +628,9 @@ mod tests {
     #[test]
     fn debug_redacts_a_credential_on_a_caller_supplied_http_client() {
         // The redaction has to reach here too. `reqwest::Client` prints its
-        // `default_headers` in full, and `with_http_client` is how a caller
-        // shares a pool or carries a second credential, so printing the client
-        // undid every other redaction in this impl.
+        // `default_headers` in full, and `http_client` is how a caller shares a
+        // pool or carries a second credential, so printing the client undid
+        // every other redaction in this impl.
         let mut headers = reqwest::header::HeaderMap::new();
         headers.insert(
             "x-api-key",
@@ -600,7 +643,9 @@ mod tests {
 
         let rendered = format!(
             "{:?}",
-            Client::with_http_client(EndpointPreset::OpenAi, "sk-primary", http)
+            Client::from_preset(Preset::OpenAi)
+                .api_key("sk-primary")
+                .http_client(http)
         );
 
         assert!(!rendered.contains("sk-second-secret"), "{rendered}");
@@ -608,29 +653,33 @@ mod tests {
     }
 
     #[test]
-    fn custom_takes_no_name_and_no_key() {
-        let client = Client::custom(Dialect::OpenAiChat, None, "http://localhost:8080/v1", None);
-        assert_eq!(&*client.config().name, "localhost:8080");
+    fn new_stores_no_key_and_api_key_stores_one() {
+        let client = Client::new(Dialect::OpenAiChat, "http://localhost:8080/v1");
         assert!(client.api_key.is_none());
 
-        let client = Client::custom(
-            Dialect::OpenAiChat,
-            None,
-            "https://api.deepseek.com/v1",
-            String::from("k"),
-        );
-        assert_eq!(&*client.config().name, "api.deepseek.com");
+        let client = client.api_key("k");
+        assert_eq!(client.api_key.as_deref(), Some("k"));
+
+        let client = Client::new(Dialect::OpenAiChat, LOCAL).api_key(String::from("k"));
         assert_eq!(client.api_key.as_deref(), Some("k"));
     }
 
     #[test]
-    fn custom_builds_an_endpoint_freyja_does_not_ship() {
-        let client = Client::custom(
-            Dialect::OpenAiChat,
-            "my-gateway",
-            "https://gateway.internal/v1",
-            "key",
-        );
+    fn the_default_label_is_the_urls_host_and_port() {
+        let local = Client::new(Dialect::OpenAiChat, "http://localhost:8080/v1");
+        assert_eq!(&*local.config().name, "localhost:8080");
+
+        let remote = Client::new(Dialect::OpenAiChat, "https://api.deepseek.com/v1");
+        assert_eq!(&*remote.config().name, "api.deepseek.com");
+
+        assert_eq!(&*remote.label("x").config().name, "x");
+    }
+
+    #[test]
+    fn new_builds_an_endpoint_freyja_does_not_ship() {
+        let client = Client::new(Dialect::OpenAiChat, "https://gateway.internal/v1")
+            .api_key("key")
+            .label("my-gateway");
 
         assert_eq!(client.config().dialect, Dialect::OpenAiChat);
         assert_eq!(&*client.config().name, "my-gateway");
@@ -640,6 +689,63 @@ mod tests {
         );
         // Auth follows the dialect unless overridden.
         assert_eq!(client.config().auth, Auth::Bearer);
+    }
+
+    #[test]
+    fn from_preset_matches_the_preset_config() {
+        for preset in [Preset::OpenAi, Preset::Gemini, Preset::Anthropic] {
+            let client = Client::from_preset(preset);
+            let expected = preset.config();
+            assert_eq!(client.config().dialect, expected.dialect, "{preset:?}");
+            assert_eq!(client.config().name, expected.name, "{preset:?}");
+            assert_eq!(client.config().base_url, expected.base_url, "{preset:?}");
+            assert_eq!(
+                client.config().default_model,
+                expected.default_model,
+                "{preset:?}"
+            );
+        }
+        let client = Client::from_preset(Preset::Anthropic).api_key("k");
+        assert_eq!(client.api_key.as_deref(), Some("k"));
+    }
+
+    #[test]
+    fn default_model_reaches_the_config() {
+        let client = Client::new(Dialect::OpenAiChat, LOCAL).default_model("m");
+        assert_eq!(client.config().default_model.as_deref(), Some("m"));
+    }
+
+    #[tokio::test]
+    async fn a_preset_client_without_a_key_fails_before_any_network_call() {
+        for preset in [Preset::OpenAi, Preset::Gemini, Preset::Anthropic] {
+            // Set directly, so the test never touches a real provider variable.
+            let mut client = Client::from_preset(preset);
+            client.api_key = None;
+
+            let Err(error) = client.generate(&ask()).await else {
+                panic!("{preset:?}: no key is set");
+            };
+            assert!(matches!(
+                &error,
+                Error::MissingApiKey { variable: Some(v), .. } if v == preset.api_key_env()
+            ));
+            assert!(error.to_string().contains(preset.api_key_env()));
+        }
+    }
+
+    #[test]
+    fn a_keyless_new_client_passes_require_key() {
+        assert!(
+            Client::new(Dialect::OpenAiChat, LOCAL)
+                .require_key()
+                .is_ok()
+        );
+        assert!(
+            Client::new(Dialect::Gemini, LOCAL)
+                .auth(Auth::Query("key"))
+                .require_key()
+                .is_ok()
+        );
     }
 
     #[test]
@@ -683,44 +789,6 @@ mod tests {
             config.stream_url(),
             "https://x.test/v1/interactions?alt=sse"
         );
-    }
-
-    #[test]
-    fn from_env_needs_a_key_for_every_variant_but_none() {
-        // `Auth::None` is the only variant that builds without one.
-        let open =
-            EndpointConfig::new(Dialect::OpenAiChat, "local", "https://x.test").auth(Auth::None);
-        assert!(Client::from_env(open).is_ok());
-
-        // A query credential is a credential: with no variable named, there is
-        // nothing to load and no client to build.
-        let pinned =
-            EndpointConfig::new(Dialect::Gemini, "g", "https://x.test").auth(Auth::Query("key"));
-        assert!(matches!(
-            Client::from_env(pinned),
-            Err(Error::MissingApiKey { variable: None, .. })
-        ));
-    }
-
-    #[test]
-    fn from_env_names_the_missing_variable() {
-        let config = EndpointConfig::new(Dialect::OpenAiChat, "x", "https://x.test")
-            .api_key_env("FREYJA_TEST_UNSET_KEY_6F2A");
-        let Err(error) = Client::from_env(config) else {
-            panic!("no key is set");
-        };
-        assert!(matches!(
-            &error,
-            Error::MissingApiKey { variable: Some(v), .. } if v == "FREYJA_TEST_UNSET_KEY_6F2A"
-        ));
-        assert!(error.to_string().contains("FREYJA_TEST_UNSET_KEY_6F2A"));
-    }
-
-    #[test]
-    fn from_env_needs_no_key_without_auth() {
-        let config =
-            EndpointConfig::new(Dialect::OpenAiChat, "x", "https://x.test").auth(Auth::None);
-        assert!(Client::from_env(config).is_ok());
     }
 
     #[test]
@@ -788,7 +856,7 @@ mod tests {
     /// A client that could never reach anything, which is the point: `check`
     /// must not need a reachable endpoint or a real key.
     fn offline(dialect: Dialect) -> Client {
-        Client::custom(dialect, "test", "http://127.0.0.1:1/v1", None)
+        Client::new(dialect, "http://127.0.0.1:1/v1").label("test")
     }
 
     fn ask() -> GenerateRequest {
