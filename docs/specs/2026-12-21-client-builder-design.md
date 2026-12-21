@@ -20,12 +20,12 @@ Client::from_env(...)
 
 ## Goals
 
-1. `Client::new(dialect, base_url, key)` creates a client for any endpoint. `key` takes a `&str`, a `String`, a `&String` or `None`. With `None` no credential is sent. Criterion: a unit test builds one with each key form and checks the stored key, and an integration test against a mock server sees no `Authorization` header when the key is `None`.
+1. `Client::new(dialect, base_url)` creates a client for any endpoint, with no key. `.api_key(key)` sets the key from a `&str` or `String` the caller loaded from any source. Without it no credential is sent. Criterion: a unit test checks the stored key is `None` after `new` and `Some` after `.api_key(..)`, and an integration test against a mock server sees no `Authorization` header when no key was set.
 2. Without `.label(...)`, the endpoint name is the URL's host and port, such as `localhost:8080`. `.label("deepseek")` replaces it. Criterion: a unit test checks both, through `client.config().name`.
-3. `Client::from_preset(Preset::X, key)` creates a client for OpenAI, Gemini or Anthropic with that preset's URL, dialect, name and default model. Criterion: a unit test per preset checks `config()` matches the old preset values.
+3. `Client::from_preset(Preset::X)` creates a client for OpenAI, Gemini or Anthropic with that preset's URL, dialect, name and default model, and no key until `.api_key(..)`. Criterion: a unit test per preset checks `config()` matches the old preset values.
 4. `Client::from_env(Preset::X)` returns `Result<Client, Error>` and reads the preset's usual variable. An unset or empty variable fails with `Error::MissingApiKey` naming the variable. Criterion: unit tests for the set and unset cases.
-5. `.key_from_env("VAR")` on any client returns `Result<Client, Error>`, sets the key from that variable, and fails with `Error::MissingApiKey` naming it when unset or empty. Criterion: unit tests for both cases.
-6. Every setting `EndpointConfig` has a builder for today is a chainable method on `Client`: `label`, `default_model`, `auth`, `header`, `secret_header`, `path`, `query`, `secret_query`, `body`, `prompt_cache`, `token_limit_field`, plus `http_client(reqwest::Client)`. Criterion: the existing integration tests for headers, query keys, auth styles, paths, token limit field, prompt cache and redaction pass after being rewritten to set these through `Client`.
+5. There is no `key_from_env`. A custom endpoint's key comes from `.api_key(..)`, loaded however the caller likes. Criterion: `grep -rn "fn key_from_env" src` finds nothing.
+6. Every setting `EndpointConfig` has a builder for today is a chainable method on `Client`: `api_key`, `label`, `default_model`, `auth`, `header`, `secret_header`, `path`, `query`, `secret_query`, `body`, `prompt_cache`, `token_limit_field`, plus `http_client(reqwest::Client)`. Criterion: the existing integration tests for headers, query keys, auth styles, paths, token limit field, prompt cache and redaction pass after being rewritten to set these through `Client`.
 7. The old ways are gone: `Client::custom`, `Client::without_key`, `Client::with_http_client`, the old `Client::new(config, key)`, the `Client::from_env(config)` that takes a config, the `EndpointPreset` name, `impl From<EndpointPreset> for EndpointConfig`, and every public constructor or builder method on `EndpointConfig`. Criterion: `tests/public_api.rs` still compiles against the new surface, and `grep -rnE "pub fn (custom|without_key|with_http_client)\b" src` finds nothing, and `EndpointConfig::new` is not `pub`.
 8. `EndpointConfig` stays a public type, read through `client.config()`, with its public fields unchanged. Criterion: a test reads `client.config().default_model`.
 9. Everything builds and passes. Criterion: `cargo clippy --all-targets --all-features -- -D warnings`, `cargo test --all-features`, every example builds, and `skill-check` passes, all exit 0.
@@ -57,11 +57,11 @@ Client::from_env(...)
 
 `Preset` replaces `EndpointPreset`, with the same three variants and `api_key_env()` and `dialect()`. Its `config()` becomes crate-private.
 
-The `Optional` trait from the `docs-client-custom` branch is the key parameter of `Client::new`. `from_preset` takes `impl Into<String>`, since a preset always needs a key.
+The key is never a constructor argument. `.api_key(impl Into<String>)` sets it on any client. The `Optional` trait from the `docs-client-custom` branch is removed, since nothing takes an optional argument any more.
 
 Brainstorm answers, decided without the user under repl:
 
-- The custom endpoint reads its key from the environment through `.key_from_env("VAR")?`, so it gets the same named error as `from_env`.
+- The user corrected the summary: the key moves out of `new` into `.api_key(key)`, so it can come from any source. `from_preset` follows the same rule, and `key_from_env` was dropped.
 - `EndpointPreset` is renamed `Preset`, as the user wrote it.
 - The rarer settings become methods on `Client`, so there is one type to learn.
 - There is no public way to build a client from an `EndpointConfig`.
