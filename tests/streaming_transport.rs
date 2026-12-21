@@ -18,7 +18,9 @@ async fn streams_text_from_a_live_server() {
          data: {\"choices\":[{\"delta\":{\"content\":\"lo\"}},{\"finish_reason\":\"stop\"}]}\n\n\
          data: [DONE]\n\n"]);
 
-    let config = Client::new(Dialect::OpenAiChat, base).default_model("test-model");
+    let config = Client::new(Dialect::OpenAiChat, base)
+        .label("local")
+        .default_model("test-model");
     let client = config.api_key("sk-test");
 
     let mut stream = client
@@ -62,7 +64,9 @@ async fn surfaces_an_error_status_before_streaming() {
          Connection: close\r\n\r\n\
          {\"error\":{\"message\":\"slow down\"}}"]);
 
-    let config = Client::new(Dialect::OpenAiChat, base).default_model("test-model");
+    let config = Client::new(Dialect::OpenAiChat, base)
+        .label("local")
+        .default_model("test-model");
     let client = config.api_key("sk-test");
 
     // `EventStream` is not `Debug`, so `expect_err` is unavailable here.
@@ -104,7 +108,9 @@ async fn gemini_requests_sse_by_query_parameter() {
          Connection: close\r\n\r\n\
          data: {\"interaction\":{\"id\":\"v1_1\",\"model\":\"gemini-test\",\"status\":\"completed\"},\"event_type\":\"interaction.completed\"}\n\n"]);
 
-    let config = Client::new(Dialect::Gemini, base).default_model("test-model");
+    let config = Client::new(Dialect::Gemini, base)
+        .label("local")
+        .default_model("test-model");
     let client = config.api_key("key");
 
     let mut stream = client
@@ -138,7 +144,9 @@ async fn generate_does_not_request_sse() {
          Connection: close\r\n\r\n\
          {\"id\":\"int_1\",\"model\":\"gemini-test\",\"status\":\"completed\",\"steps\":[]}"]);
 
-    let config = Client::new(Dialect::Gemini, base).default_model("test-model");
+    let config = Client::new(Dialect::Gemini, base)
+        .label("local")
+        .default_model("test-model");
     let client = config.api_key("key");
 
     let _ = client
@@ -160,7 +168,9 @@ async fn generate_does_not_request_sse() {
 /// returns the error with how many messages were stored.
 async fn failed_send(dialect: Dialect, response: &'static str) -> (freyja::Error, usize) {
     let (base, _request) = serve(&[response]);
-    let config = Client::new(dialect, base).default_model("test-model");
+    let config = Client::new(dialect, base)
+        .label("local")
+        .default_model("test-model");
     let mut chat =
         freyja::Agent::new(config.api_key("key")).conversation(freyja::InMemoryStorage::new());
     let error = chat
