@@ -45,6 +45,7 @@ Client::from_env(...)
 
 - Breaking changes are accepted. Freyja is pre-1.0.
 - No new runtime dependency.
+- Performance and memory: `Client` gains no fields. Builder methods take `self` by value and move the config, never clone it. `from_preset` reads the environment once, at construction, never per request. The per-request key check allocates nothing when a key is present. Cloning a `Client` costs no more than today.
 - The API key stays redacted in every `Debug` output, as today.
 - `EndpointConfig` stays the type the dialects read. Only its public construction goes away.
 - Docs follow the plain writing rules: no em dashes, no semicolons in prose, sentence case headings.
