@@ -31,7 +31,7 @@ Client::from_env(...)
 9. Everything builds and passes. Criterion: `cargo clippy --all-targets --all-features -- -D warnings`, `cargo test --all-features`, every example builds, and `skill-check` passes, all exit 0.
 10. The skill, the README, the examples and the CHANGELOG use only the new API. The CHANGELOG has an `Unreleased` entry with a table from each old call to its new form. Criterion: `grep -rnE "EndpointPreset|EndpointConfig::new|Client::custom|Client::from_env|without_key|with_http_client" README.md skills examples` finds nothing.
 11. The docs site uses only the new API. Criterion: the same grep over `freyja-web/docs`, `freyja-web/src` and `freyja-web/static/llms.txt` finds nothing, and `npm run build` and `npm test` there exit 0.
-12. `OpenAI` is spelled with a capital I in every public name: `Preset::OpenAI`, `Dialect::OpenAIChat`, `Dialect::OpenAIResponses`. Criterion: `grep -rnE "\bOpenAi(Chat|Responses)?\b"` over `src`, `tests`, `examples`, `skills`, `README.md`, the CHANGELOG's Unreleased section, and the docs site's `docs`, `src` and `static/llms.txt` finds nothing, and the goal 9 and 11 checks still pass.
+12. `OpenAI` is spelled with a capital I in every public name: `Preset::OpenAI`, `Dialect::OpenAIChat`, and `Dialect::OpenAI` for the Responses API, which was `Dialect::OpenAiResponses`. Criterion: `grep -rnE "\bOpenAi(Chat|Responses)?\b"` over `src`, `tests`, `examples`, `skills`, `README.md`, the CHANGELOG's Unreleased section, and the docs site's `docs`, `src` and `static/llms.txt` finds nothing, and the goal 9 and 11 checks still pass.
 
 ## Non-goals
 
@@ -65,7 +65,7 @@ Brainstorm answers, decided without the user under repl:
 - The user corrected the summary: the key moves out of `new` into `.api_key(key)`, so it can come from any source, and `key_from_env` was dropped.
 - The user corrected it again: `from_preset` reads the preset's variable by default and `.api_key` overrides it. `from_env` became redundant and was dropped. A preset client still missing its key fails at the first request with the variable's name, so the clear error `from_env` gave is kept.
 - `EndpointPreset` is renamed `Preset`, as the user wrote it.
-- After the first review, the user asked for `OpenAI` with a capital I in all three public names. Older CHANGELOG release entries keep the spelling they shipped with.
+- After the first review, the user asked for `OpenAI` with a capital I in all three public names, and for `Dialect::OpenAiResponses` to become just `Dialect::OpenAI`. Older CHANGELOG release entries keep the spelling they shipped with.
 - The rarer settings become methods on `Client`, so there is one type to learn.
 - There is no public way to build a client from an `EndpointConfig`.
 - `custom`, `without_key` and `with_http_client` are removed in favour of `new` with `None` and `.http_client(...)`.
