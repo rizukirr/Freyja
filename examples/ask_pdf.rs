@@ -8,7 +8,7 @@
 //!
 //! The "Chat with a PDF" recipe on the docs site explains each part.
 
-use freyja::{Agent, Client, EndpointPreset, InputContent, Message, Retry, Role};
+use freyja::{Agent, Client, InputContent, Message, Preset, Retry, Role};
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -16,7 +16,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .nth(1)
         .ok_or("usage: cargo run --example ask_pdf -- <file.pdf>")?;
 
-    let client = Client::from_env(EndpointPreset::Anthropic)?;
+    let client = Client::from_preset(Preset::Anthropic);
     let agent = Agent::new(Retry::new(client, |wait| tokio::time::sleep(wait))).system(
         "Answer only from the attached document. When it does not say, answer: not stated.",
     );

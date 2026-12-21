@@ -20,7 +20,7 @@ cargo add tokio --features macros,rt-multi-thread
 ```
 
 ```rust
-use freyja::{Agent, Client, EndpointPreset, InMemoryStorage, tool};
+use freyja::{Agent, Client, Preset, InMemoryStorage, tool};
 
 #[tool(description = "adds two numbers")]
 fn add(a: i64, b: i64) -> i64 {
@@ -29,7 +29,7 @@ fn add(a: i64, b: i64) -> i64 {
 
 #[tokio::main]
 async fn main() -> Result<(), freyja::Error> {
-    let client = Client::from_env(EndpointPreset::OpenAi)?; // or Anthropic, Gemini
+    let client = Client::from_preset(Preset::OpenAi); // or Anthropic, Gemini
 
     let agent = Agent::new(client)
         .tool(add)
@@ -54,7 +54,7 @@ cargo add schemars
 ```
 
 ```rust
-use freyja::{Agent, Client, EndpointPreset, ResponseFormat};
+use freyja::{Agent, Client, Preset, ResponseFormat};
 use schemars::JsonSchema;
 use serde::Deserialize;
 
@@ -68,7 +68,7 @@ struct Invoice {
 
 #[tokio::main]
 async fn main() -> Result<(), freyja::Error> {
-    let client = Client::from_env(EndpointPreset::Anthropic)?; // or OpenAi, Gemini
+    let client = Client::from_preset(Preset::Anthropic); // or OpenAi, Gemini
 
     let agent = Agent::new(client).response_format(ResponseFormat::of::<Invoice>());
     let run = agent.ask("Invoice 42 to Ana Lima comes to $12.50.").await?;

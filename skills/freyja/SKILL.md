@@ -43,7 +43,7 @@ Add these only when the code uses them:
 ## Start here
 
 ```rust,no_run
-use freyja::{Agent, Client, EndpointPreset, InMemoryStorage, tool};
+use freyja::{Agent, Client, Preset, InMemoryStorage, tool};
 
 #[tool(description = "Looks up an order by its id and returns its status")]
 fn lookup_order(order_id: String) -> Result<String, String> {
@@ -55,7 +55,7 @@ fn lookup_order(order_id: String) -> Result<String, String> {
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let client = Client::from_env(EndpointPreset::OpenAi)?;
+    let client = Client::from_preset(Preset::OpenAi);
 
     let agent = Agent::new(client)
         .system("You are a support agent. Look up an order before talking about it.")
@@ -76,34 +76,36 @@ A real app needs two more things, both in [references/long-runs.md](references/l
 
 | Provider | Client | Key variable |
 |---|---|---|
-| OpenAI | `Client::from_env(EndpointPreset::OpenAi)?` | `OPENAI_API_KEY` |
-| Anthropic | `Client::from_env(EndpointPreset::Anthropic)?` | `ANTHROPIC_API_KEY` |
-| Gemini | `Client::from_env(EndpointPreset::Gemini)?` | `GEMINI_API_KEY` |
-| DeepSeek, Groq, OpenRouter and others | `Client::custom` with `Dialect::OpenAiChat` | your choice |
-| Ollama, llama.cpp, vLLM | the same, with `None` for the key | none |
+| OpenAI | `Client::from_preset(Preset::OpenAi)` | `OPENAI_API_KEY` |
+| Anthropic | `Client::from_preset(Preset::Anthropic)` | `ANTHROPIC_API_KEY` |
+| Gemini | `Client::from_preset(Preset::Gemini)` | `GEMINI_API_KEY` |
+| DeepSeek, Groq, OpenRouter and others | `Client::new(Dialect::OpenAiChat, url).api_key(key)` | your choice |
+| Ollama, llama.cpp, vLLM | `Client::new(Dialect::OpenAiChat, url)`, with no `.api_key` | none |
 
 There are only those three presets. Everything else is a custom endpoint, and it has no default model, so name one:
 
 ```rust,no_run
-use freyja::{Agent, Client, Dialect, EndpointPreset};
+use freyja::{Agent, Client, Dialect, Preset};
 
 fn clients() -> Result<(), Box<dyn std::error::Error>> {
     // A preset with another model.
-    let _openai = Client::from_env(EndpointPreset::OpenAi.config().default_model("gpt-5.4-mini"))?;
+    let _openai = Client::from_preset(Preset::OpenAi).default_model("gpt-5.4-mini");
 
     // Any OpenAI-compatible endpoint. The base URL ends before /chat/completions.
-    let key = std::env::var("DEEPSEEK_API_KEY")?;
-    let deepseek = Client::custom(Dialect::OpenAiChat, "DeepSeek", "https://api.deepseek.com/v1", key);
-    let _agent = Agent::new(deepseek).model("deepseek-chat");
+    let deepseek = Client::new(Dialect::OpenAiChat, "https://api.deepseek.com/v1")
+        .api_key(std::env::var("DEEPSEEK_API_KEY")?)
+        .label("DeepSeek")
+        .default_model("deepseek-chat");
+    let _agent = Agent::new(deepseek);
 
     // A local server with no key.
-    let local = Client::custom(Dialect::OpenAiChat, "local", "http://localhost:11434/v1", None);
+    let local = Client::new(Dialect::OpenAiChat, "http://localhost:11434/v1");
     let _agent = Agent::new(local).model("qwen3");
     Ok(())
 }
 ```
 
-`from_env` returns `Error::MissingApiKey` when the variable is unset or empty. Read keys from the environment. Never write one into code, a test or a commit. Use a model name the user gave or the preset's default, and do not invent one.
+A preset client reads its variable once, when it is built, and `.api_key(key)` overrides it. A request fails with `Error::MissingApiKey` when no key was set. Read keys from the environment. Never write one into code, a test or a commit. Use a model name the user gave or the preset's default, and do not invent one.
 
 ## Write tools
 

@@ -2,15 +2,15 @@
 //!
 //! Needs `OPENAI_API_KEY` for the embeddings and `ANTHROPIC_API_KEY`.
 
-use freyja::{Agent, Client, EndpointPreset, Index, Recall};
+use freyja::{Agent, Client, Index, Preset, Recall};
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let embedder = Client::from_env(EndpointPreset::OpenAi)?;
+    let embedder = Client::from_preset(Preset::OpenAi);
     let facts = Index::new(embedder, "text-embedding-3-small");
     facts.add(["The user's name is Hi."]).await?;
 
-    let model = Recall::new(Client::from_env(EndpointPreset::Anthropic)?, facts);
+    let model = Recall::new(Client::from_preset(Preset::Anthropic), facts);
     let agent = Agent::new(model).system("Reply with only the user's name.");
     let run = agent.ask("What is my name?").await?;
     println!("{}", run.answer);

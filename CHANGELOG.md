@@ -6,7 +6,29 @@ Notable changes per release. Freyja is pre-1.0, so a minor version may break.
 
 ### Changed
 
-- `Client::custom` takes `None` for the name and for the API key. Without a name, errors use the URL's host and port, such as `localhost:8080`. Without a key, nothing is sent, for a local server such as llama.cpp or Ollama. Both still take a `&str` or a `String`, through the new `Optional` trait.
+- **Breaking: a client is created through `Client` alone.** `Client::new(dialect, url)` makes a client for any endpoint with no key, and `Client::from_preset(Preset::X)` makes one for OpenAI, Anthropic or Gemini and reads the preset's usual variable once, when it is built. A preset client with no key fails its first request with `Error::MissingApiKey` naming the variable, so `from_preset` returns a `Client` and not a `Result`.
+- `Client` gains chainable methods: `api_key` sets or overrides the key from any source, `label` names the client, and `default_model`, `auth`, `header`, `secret_header`, `path`, `query`, `secret_query`, `body`, `prompt_cache`, `token_limit_field` and `http_client` change the rest. Each takes `self` and returns `Self`.
+- `EndpointPreset` is now `Preset`.
+
+### Removed
+
+- `Client::from_env`, `Client::custom`, `Client::without_key` and `Client::with_http_client`.
+- `EndpointConfig` can no longer be built directly. Its constructor and builder methods are crate-private, and its fields stay public and readable through `Client::config`.
+
+### Migrating
+
+| Old | New |
+|---|---|
+| `Client::from_env(EndpointPreset::X)?` | `Client::from_preset(Preset::X)` |
+| `Client::new(EndpointPreset::X, key)` | `Client::from_preset(Preset::X).api_key(key)` |
+| `Client::from_env(EndpointPreset::X.config().default_model(m))?` | `Client::from_preset(Preset::X).default_model(m)` |
+| `Client::custom(d, name, url, key)` | `Client::new(d, url).api_key(key).label(name)` |
+| `Client::new(EndpointConfig::new(d, name, url).opt(..), key)` | `Client::new(d, url).api_key(key).label(name).opt(..)` |
+| `Client::from_env(EndpointConfig::new(d, name, url).api_key_env("V"))?` | `Client::new(d, url).api_key(std::env::var("V")?).label(name)` |
+| `Client::without_key(config)` | `Client::new(d, url)` plus the same methods |
+| `Client::with_http_client(config, key, http)` | `Client::new(d, url).api_key(key)....http_client(http)` |
+| `EndpointPreset::X.config().field` | `Client::from_preset(Preset::X).config().field` |
+| `EndpointPreset::X.api_key_env()` / `.dialect()` | `Preset::X.api_key_env()` / `.dialect()` |
 
 ## 0.10.0 - 2026-12-20
 

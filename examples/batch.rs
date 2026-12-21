@@ -4,19 +4,15 @@
 //! minutes, and this gives up after an hour.
 
 use freyja::{
-    BatchOutcome, BatchRequest, BatchStatus, Client, EndpointPreset, GenerateRequest, Message, Role,
+    BatchOutcome, BatchRequest, BatchStatus, Client, GenerateRequest, Message, Preset, Role,
 };
 use std::time::Duration;
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let clients = [
-        Client::from_env(
-            EndpointPreset::OpenAi
-                .config()
-                .default_model("gpt-5.4-mini"),
-        )?,
-        Client::from_env(EndpointPreset::Anthropic)?,
+        Client::from_preset(Preset::OpenAi).default_model("gpt-5.4-mini"),
+        Client::from_preset(Preset::Anthropic),
     ];
     let request = GenerateRequest::new()
         .message(Message::text(Role::System, "Reply with exactly: hi"))
