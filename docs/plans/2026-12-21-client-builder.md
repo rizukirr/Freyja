@@ -192,11 +192,11 @@ A config used only to read fields, such as `config.url()`, is read through `clie
 - Modify: `tests/compact.rs`
 - Modify: `tests/storage.rs`
 
-- [ ] Step 1: Rewrite every client construction in these files to the new API using the migration table. Keep every assertion unchanged. A test that inspected a built `EndpointConfig`, such as its `url()`, builds a `Client` and reads `client.config()`.
-- [ ] Step 2: Add one test in `tests/endpoint_headers.rs` that builds `Client::new(Dialect::OpenAiChat, <mock url>)` with no `.api_key`, sends one request to the mock server, and asserts the request had no `authorization` header.
-- [ ] Step 3: In `tests/public_api.rs`, replace `EndpointPreset` with `Preset`, and replace building an `EndpointConfig` with reading one from `client.config()`, keeping the check that the type is exported.
-- [ ] Step 4: Run `cargo test --all-features --tests`.
-- [ ] Step 5: Commit.
+- [x] Step 1: Rewrite every client construction in these files to the new API using the migration table. Keep every assertion unchanged. A test that inspected a built `EndpointConfig`, such as its `url()`, builds a `Client` and reads `client.config()`.
+- [x] Step 2: Add one test in `tests/endpoint_headers.rs` that builds `Client::new(Dialect::OpenAiChat, <mock url>)` with no `.api_key`, sends one request to the mock server, and asserts the request had no `authorization` header.
+- [x] Step 3: In `tests/public_api.rs`, replace `EndpointPreset` with `Preset`, and replace building an `EndpointConfig` with reading one from `client.config()`, keeping the check that the type is exported.
+- [x] Step 4: Run `cargo test --all-features --tests`.
+- [x] Step 5: Commit.
 
 ### Task 3: Examples, README, skill and changelog → verify: `cargo clippy --all-targets --all-features -- -D warnings && cargo test --all-features && (cd skill-check && cargo test) && ! grep -rnE "EndpointPreset|EndpointConfig::new|Client::custom|Client::from_env|without_key|with_http_client" README.md skills examples`
 
