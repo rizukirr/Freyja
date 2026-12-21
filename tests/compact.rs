@@ -2,7 +2,7 @@
 
 mod common;
 use common::{ok_response, serve};
-use freyja::{Agent, Client, Dialect, EndpointConfig, InMemoryStorage, Summarizer, Window};
+use freyja::{Agent, Client, Dialect, InMemoryStorage, Summarizer, Window};
 
 fn reply(content: &str) -> &'static str {
     let body = format!(
@@ -17,10 +17,9 @@ fn reply(content: &str) -> &'static str {
 }
 
 fn client(base: String) -> Client {
-    Client::new(
-        EndpointConfig::new(Dialect::OpenAiChat, "local", base).default_model("test-model"),
-        "sk-test",
-    )
+    Client::new(Dialect::OpenAiChat, base)
+        .default_model("test-model")
+        .api_key("sk-test")
 }
 
 fn sent_messages(raw: &str) -> Vec<serde_json::Value> {

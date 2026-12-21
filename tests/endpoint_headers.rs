@@ -3,7 +3,7 @@
 //! `reqwest` appends rather than replaces, so these count occurrences in the
 //! captured request head rather than looking for a value.
 
-use freyja::{Auth, Client, Dialect, EndpointConfig, GenerateRequest, Message, Role};
+use freyja::{Auth, Client, Dialect, GenerateRequest, Message, Role};
 
 mod common;
 use common::{ok_response, serve};
@@ -18,8 +18,9 @@ fn header_values(head: &str, name: &str) -> Vec<String> {
         .collect()
 }
 
-async fn send_with(config: EndpointConfig, requests: std::sync::mpsc::Receiver<String>) -> String {
-    Client::new(config, "sk-test")
+async fn send_with(config: Client, requests: std::sync::mpsc::Receiver<String>) -> String {
+    config
+        .api_key("sk-test")
         .generate(&GenerateRequest::new().message(Message::text(Role::User, "Hi")))
         .await
         .expect("request succeeds");
@@ -29,7 +30,7 @@ async fn send_with(config: EndpointConfig, requests: std::sync::mpsc::Receiver<S
 #[tokio::test]
 async fn auth_replaces_a_caller_supplied_authorization_header() {
     let (base, requests) = serve(&[ok_response()]);
-    let config = EndpointConfig::new(Dialect::OpenAiChat, "local", base)
+    let config = Client::new(Dialect::OpenAiChat, base)
         .default_model("test-model")
         .header("Authorization", "Bearer gateway-token");
 
@@ -40,7 +41,7 @@ async fn auth_replaces_a_caller_supplied_authorization_header() {
 #[tokio::test]
 async fn auth_replaces_a_caller_supplied_named_key_header() {
     let (base, requests) = serve(&[ok_response()]);
-    let config = EndpointConfig::new(Dialect::OpenAiChat, "local", base)
+    let config = Client::new(Dialect::OpenAiChat, base)
         .default_model("test-model")
         .auth(Auth::Header("x-api-key"))
         .header("X-Api-Key", "gateway-token");
@@ -52,7 +53,7 @@ async fn auth_replaces_a_caller_supplied_named_key_header() {
 #[tokio::test]
 async fn an_extra_header_supersedes_a_dialect_required_one() {
     let (base, requests) = serve(&[ok_response()]);
-    let config = EndpointConfig::new(Dialect::Anthropic, "local", base)
+    let config = Client::new(Dialect::Anthropic, base)
         .default_model("test-model")
         .header("anthropic-version", "2024-10-22");
 
@@ -63,7 +64,7 @@ async fn an_extra_header_supersedes_a_dialect_required_one() {
 #[tokio::test]
 async fn the_last_header_call_wins() {
     let (base, requests) = serve(&[ok_response()]);
-    let config = EndpointConfig::new(Dialect::OpenAiChat, "local", base)
+    let config = Client::new(Dialect::OpenAiChat, base)
         .default_model("test-model")
         .header("X-Route", "first")
         .header("x-route", "second");
@@ -75,7 +76,7 @@ async fn the_last_header_call_wins() {
 #[tokio::test]
 async fn a_caller_header_survives_when_no_key_claims_the_name() {
     let (base, requests) = serve(&[ok_response()]);
-    let config = EndpointConfig::new(Dialect::OpenAiChat, "local", base)
+    let config = Client::new(Dialect::OpenAiChat, base)
         .default_model("test-model")
         .auth(Auth::None)
         .header("Authorization", "Bearer gateway-token");
@@ -90,8 +91,7 @@ async fn a_caller_header_survives_when_no_key_claims_the_name() {
 #[tokio::test]
 async fn the_body_goes_out_as_json_with_one_content_type() {
     let (base, requests) = serve(&[ok_response()]);
-    let config =
-        EndpointConfig::new(Dialect::OpenAiChat, "local", base).default_model("test-model");
+    let config = Client::new(Dialect::OpenAiChat, base).default_model("test-model");
 
     let sent = send_with(config, requests).await;
     assert_eq!(header_values(&sent, "content-type"), ["application/json"]);
@@ -103,7 +103,7 @@ async fn the_body_goes_out_as_json_with_one_content_type() {
 #[tokio::test]
 async fn an_endpoint_content_type_replaces_the_default() {
     let (base, requests) = serve(&[ok_response()]);
-    let config = EndpointConfig::new(Dialect::OpenAiChat, "local", base)
+    let config = Client::new(Dialect::OpenAiChat, base)
         .default_model("test-model")
         .header("Content-Type", "application/json; charset=utf-8");
 
@@ -123,13 +123,27 @@ async fn an_error_body_is_kept_only_up_to_its_cap() {
         body.len()
     );
     let (base, _requests) = serve(&[Box::leak(response.into_boxed_str())]);
-    let config =
-        EndpointConfig::new(Dialect::OpenAiChat, "local", base).default_model("test-model");
+    let config = Client::new(Dialect::OpenAiChat, base).default_model("test-model");
 
-    let error = Client::new(config, "sk-test")
+    let error = config
+        .api_key("sk-test")
         .generate(&GenerateRequest::new().message(Message::text(Role::User, "Hi")))
         .await
         .expect_err("a 500 is an error");
     assert_eq!(error.status(), Some(500));
     assert_eq!(error.body().map(str::len), Some(64 * 1024));
+}
+
+#[tokio::test]
+async fn a_client_without_a_key_sends_no_authorization_header() {
+    let (base, requests) = serve(&[ok_response()]);
+
+    Client::new(Dialect::OpenAiChat, base)
+        .default_model("test-model")
+        .generate(&GenerateRequest::new().message(Message::text(Role::User, "Hi")))
+        .await
+        .expect("request succeeds");
+
+    let sent = requests.recv().expect("captured request").to_lowercase();
+    assert!(!sent.contains("authorization"), "{sent}");
 }

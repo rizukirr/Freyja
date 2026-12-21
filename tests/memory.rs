@@ -3,7 +3,7 @@
 //! `tests/agent.rs` covers the stored path, including windowing, since it
 //! already has a scripted sequence helper this file does not.
 
-use freyja::{Agent, Client, Dialect, EndpointConfig, Message, Role};
+use freyja::{Agent, Client, Dialect, Message, Role};
 
 mod common;
 use common::{ok_response, serve};
@@ -11,9 +11,8 @@ use common::{ok_response, serve};
 #[tokio::test]
 async fn no_policy_sends_the_whole_transcript() {
     let (base, request) = serve(&[ok_response()]);
-    let config =
-        EndpointConfig::new(Dialect::OpenAiChat, "local", base).default_model("test-model");
-    let client = Client::new(config, "sk-test");
+    let config = Client::new(Dialect::OpenAiChat, base).default_model("test-model");
+    let client = config.api_key("sk-test");
     let agent = Agent::new(client);
 
     let mut messages = vec![
@@ -39,9 +38,8 @@ async fn a_failed_request_does_not_shorten_the_caller_transcript() {
          Content-Type: application/json\r\n\
          Connection: close\r\n\r\n\
          {\"error\":\"boom\"}"]);
-    let config =
-        EndpointConfig::new(Dialect::OpenAiChat, "local", base).default_model("test-model");
-    let client = Client::new(config, "sk-test");
+    let config = Client::new(Dialect::OpenAiChat, base).default_model("test-model");
+    let client = config.api_key("sk-test");
     let agent = Agent::new(client);
 
     let mut messages = vec![Message::text(Role::User, "turn-one")];
@@ -92,10 +90,8 @@ async fn a_memory_bounds_a_backend_written_outside_freyja() {
         common::ok_response(),
         common::ok_response(),
     ]);
-    let config = freyja::EndpointConfig::new(freyja::Dialect::OpenAiChat, "local", base)
-        .default_model("test-model");
-    let agent =
-        freyja::Agent::new(freyja::Client::new(config, "sk-test")).memory(freyja::Window::last(2));
+    let config = freyja::Client::new(freyja::Dialect::OpenAiChat, base).default_model("test-model");
+    let agent = freyja::Agent::new(config.api_key("sk-test")).memory(freyja::Window::last(2));
     let mut chat = agent.conversation(Plain::default());
 
     chat.send("first").await.expect("run");
@@ -136,9 +132,8 @@ async fn one_summary_serves_two_sends_over_a_backend_with_no_state() {
         common::ok_response(),
         common::ok_response(),
     ]);
-    let config = freyja::EndpointConfig::new(freyja::Dialect::OpenAiChat, "local", base)
-        .default_model("test-model");
-    let client = freyja::Client::new(config, "sk-test");
+    let config = freyja::Client::new(freyja::Dialect::OpenAiChat, base).default_model("test-model");
+    let client = config.api_key("sk-test");
     let agent = freyja::Agent::new(client.clone())
         .memory(freyja::Window::last(4).summarize(freyja::Summarizer::new(client)));
 
@@ -174,9 +169,8 @@ async fn a_new_conversation_over_a_backend_with_no_state_starts_with_an_empty_ca
         summary,
         common::ok_response(),
     ]);
-    let config = freyja::EndpointConfig::new(freyja::Dialect::OpenAiChat, "local", base)
-        .default_model("test-model");
-    let client = freyja::Client::new(config, "sk-test");
+    let config = freyja::Client::new(freyja::Dialect::OpenAiChat, base).default_model("test-model");
+    let client = config.api_key("sk-test");
     let agent = freyja::Agent::new(client.clone())
         .memory(freyja::Window::last(4).summarize(freyja::Summarizer::new(client)));
 
@@ -257,9 +251,8 @@ async fn a_clear_through_another_handle_is_seen_on_a_backend_that_keeps_state() 
         summary,
         common::ok_response(),
     ]);
-    let config = freyja::EndpointConfig::new(freyja::Dialect::OpenAiChat, "local", base)
-        .default_model("test-model");
-    let client = freyja::Client::new(config, "sk-test");
+    let config = freyja::Client::new(freyja::Dialect::OpenAiChat, base).default_model("test-model");
+    let client = config.api_key("sk-test");
     let agent = freyja::Agent::new(client.clone())
         .memory(freyja::Window::last(4).summarize(freyja::Summarizer::new(client)));
 

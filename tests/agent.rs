@@ -9,10 +9,10 @@ mod common;
 use common::serve;
 use freyja::testing::ScriptedModel;
 use freyja::{
-    Agent, AgentEvent, Client, Context, Decision, Dialect, EndpointConfig, GenerateRequest,
-    GenerateResponse, InMemoryStorage, Message, OutputContent, ReasoningEffort, ResponseStatus,
-    Role, StopReason, Storage, StorageFuture, StreamEvent, Tool, ToolCall, ToolChoice,
-    ToolDefinition, ToolError, ToolFuture, Usage, Window, tool,
+    Agent, AgentEvent, Client, Context, Decision, Dialect, GenerateRequest, GenerateResponse,
+    InMemoryStorage, Message, OutputContent, ReasoningEffort, ResponseStatus, Role, StopReason,
+    Storage, StorageFuture, StreamEvent, Tool, ToolCall, ToolChoice, ToolDefinition, ToolError,
+    ToolFuture, Usage, Window, tool,
 };
 use serde_json::json;
 use std::sync::Arc;
@@ -96,19 +96,17 @@ fn canned(body: &str) -> &'static str {
 }
 
 fn client(base: String) -> Client {
-    Client::new(
-        EndpointConfig::new(Dialect::OpenAiChat, "local", base).default_model("test-model"),
-        "sk-test",
-    )
+    Client::new(Dialect::OpenAiChat, base)
+        .default_model("test-model")
+        .api_key("sk-test")
 }
 
 /// The OpenAiChat dialect never emits `OutputContent::Reasoning`, so anything
 /// testing opaque state speaks Anthropic instead.
 fn anthropic_client(base: String) -> Client {
-    Client::new(
-        EndpointConfig::new(Dialect::Anthropic, "local", base).default_model("test-model"),
-        "sk-test",
-    )
+    Client::new(Dialect::Anthropic, base)
+        .default_model("test-model")
+        .api_key("sk-test")
 }
 
 #[tokio::test]

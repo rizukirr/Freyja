@@ -3,7 +3,7 @@
 //! `src/client/mod.rs` asserts that `url()` omits it. These assert that the server
 //! receives it, which is the other half of the same claim.
 
-use freyja::{Auth, Client, Dialect, EndpointConfig, GenerateRequest, Message, Role};
+use freyja::{Auth, Client, Dialect, GenerateRequest, Message, Role};
 
 mod common;
 use common::{ok_response, serve};
@@ -19,11 +19,12 @@ fn request_line(head: &str) -> String {
 #[tokio::test]
 async fn the_key_travels_as_the_named_query_parameter() {
     let (base, requests) = serve(&[ok_response()]);
-    let config = EndpointConfig::new(Dialect::OpenAiChat, "local", base)
+    let config = Client::new(Dialect::OpenAiChat, base)
         .default_model("test-model")
         .auth(Auth::Query("key"));
 
-    Client::new(config, "sk-test")
+    config
+        .api_key("sk-test")
         .generate(&ask())
         .await
         .expect("request succeeds");
@@ -36,13 +37,14 @@ async fn the_key_travels_as_the_named_query_parameter() {
 #[tokio::test]
 async fn auth_replaces_a_caller_parameter_of_the_same_name() {
     let (base, requests) = serve(&[ok_response()]);
-    let config = EndpointConfig::new(Dialect::OpenAiChat, "local", base)
+    let config = Client::new(Dialect::OpenAiChat, base)
         .default_model("test-model")
         .auth(Auth::Query("key"))
         .query("key", "not-the-credential")
         .query("api-version", "2024-02-01");
 
-    Client::new(config, "sk-test")
+    config
+        .api_key("sk-test")
         .generate(&ask())
         .await
         .expect("request succeeds");
@@ -60,11 +62,12 @@ async fn a_streaming_url_carries_the_credential_and_alt_sse() {
          Content-Type: text/event-stream\r\n\
          Connection: close\r\n\r\n\
          data: [DONE]\n\n"]);
-    let config = EndpointConfig::new(Dialect::Gemini, "local", base)
+    let config = Client::new(Dialect::Gemini, base)
         .default_model("test-model")
         .auth(Auth::Query("key"));
 
-    let _stream = Client::new(config, "sk-test")
+    let _stream = config
+        .api_key("sk-test")
         .stream(&ask())
         .await
         .expect("the stream opens");
@@ -78,11 +81,12 @@ async fn a_streaming_url_carries_the_credential_and_alt_sse() {
 #[tokio::test]
 async fn an_endpoint_needing_no_key_sends_no_parameter() {
     let (base, requests) = serve(&[ok_response()]);
-    let config = EndpointConfig::new(Dialect::OpenAiChat, "local", base)
+    let config = Client::new(Dialect::OpenAiChat, base)
         .default_model("test-model")
         .auth(Auth::None);
 
-    Client::new(config, "")
+    config
+        .api_key("")
         .generate(&ask())
         .await
         .expect("request succeeds");
@@ -96,12 +100,13 @@ async fn a_query_credential_is_withheld_from_a_transport_error() {
     // Named so the heuristic added in #40 would miss it: the point is that the
     // exact name is known, not guessed. Port 1 refuses, so the failure carries
     // the URL it tried.
-    let config = EndpointConfig::new(Dialect::OpenAiChat, "local", "http://127.0.0.1:1")
+    let config = Client::new(Dialect::OpenAiChat, "http://127.0.0.1:1")
         .default_model("test-model")
         .auth(Auth::Query("passport"))
         .query("api-version", "2024-02-01");
 
-    let error = Client::new(config, "sk-test")
+    let error = config
+        .api_key("sk-test")
         .generate(&ask())
         .await
         .expect_err("nothing listens on port 1");

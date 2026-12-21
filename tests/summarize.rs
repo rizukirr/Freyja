@@ -4,8 +4,8 @@
 mod common;
 use common::serve;
 use freyja::{
-    Agent, Client, Dialect, EndpointConfig, Error, InMemoryStorage, InputContent, Memory, Message,
-    Role, State, Storage, Summarizer, Window,
+    Agent, Client, Dialect, Error, InMemoryStorage, InputContent, Memory, Message, Role, State,
+    Storage, Summarizer, Window,
 };
 
 /// A Chat Completions reply carrying `content`, ended for `finish_reason`.
@@ -22,9 +22,8 @@ fn reply(content: &str, finish_reason: &str) -> &'static str {
 }
 
 fn summarizer_for(base: String) -> Summarizer {
-    let config =
-        EndpointConfig::new(Dialect::OpenAiChat, "local", base).default_model("test-model");
-    Summarizer::new(Client::new(config, "sk-test"))
+    let config = Client::new(Dialect::OpenAiChat, base).default_model("test-model");
+    Summarizer::new(config.api_key("sk-test"))
 }
 
 /// A user turn, a tool call carrying reasoning, and the result answering it.
@@ -100,9 +99,8 @@ async fn dropped_turns_reach_the_model_as_a_summary() {
         reply("- The user is planning three days in Bergen", "stop"),
         reply("ok", "stop"),
     ]);
-    let config =
-        EndpointConfig::new(Dialect::OpenAiChat, "local", base).default_model("test-model");
-    let client = Client::new(config, "sk-test");
+    let config = Client::new(Dialect::OpenAiChat, base).default_model("test-model");
+    let client = config.api_key("sk-test");
     let summarizer = Summarizer::new(client.clone());
     let agent = Agent::new(client).memory(Window::last(1).summarize(summarizer));
     let mut chat = agent.conversation(InMemoryStorage::new());
