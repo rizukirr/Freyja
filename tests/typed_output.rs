@@ -62,6 +62,7 @@ fn serve_once(content: &str, finish_reason: &str) -> String {
 }
 
 fn client(base: String) -> Client {
+        .label("local")
     Client::new(Dialect::OpenAiChat, base)
         .default_model("test-model")
         .api_key("sk-test")
