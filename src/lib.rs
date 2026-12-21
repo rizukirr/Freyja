@@ -113,13 +113,13 @@ pub use agent::{
     Agent, AgentEvent, AgentTool, Asking, Budget, Cancel, Compact, Conversation, Cost, Decision,
     Flow, Hook, Inbox, Resuming, Run, Sending, StopReason, Team, ToolCall,
 };
-pub use client::Client;
 pub use client::batch::{Batch, BatchCounts, BatchOutcome, BatchRequest, BatchResult, BatchStatus};
 pub use client::error;
 pub use client::fallback::Fallback;
 pub use client::provider::{Model, ModelFuture};
 pub use client::recall::Recall;
 pub use client::retry::Retry;
+pub use client::{Client, Optional};
 pub use dialect::Dialect;
 pub use endpoint::{Auth, EndpointConfig, EndpointPreset, TokenLimitField};
 pub use error::{Error, TransportError};

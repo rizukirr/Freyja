@@ -12,7 +12,6 @@ use crate::endpoint::{Auth, EndpointConfig};
 use crate::error::Error;
 use crate::model::*;
 use std::fmt;
-use std::sync::Arc;
 #[cfg(test)]
 use std::time::Duration;
 
@@ -67,6 +66,51 @@ impl fmt::Debug for Client {
     }
 }
 
+/// A value that can be left out: a `&str`, a `String`, or `None`.
+///
+/// Used by [`Client::custom`] for the endpoint name and the API key.
+pub trait Optional {
+    /// The value, or `None` when it was left out.
+    fn into_option(self) -> Option<String>;
+}
+
+impl Optional for &str {
+    fn into_option(self) -> Option<String> {
+        Some(self.to_owned())
+    }
+}
+
+impl Optional for &String {
+    fn into_option(self) -> Option<String> {
+        Some(self.clone())
+    }
+}
+
+impl Optional for String {
+    fn into_option(self) -> Option<String> {
+        Some(self)
+    }
+}
+
+impl Optional for Option<String> {
+    fn into_option(self) -> Option<String> {
+        self
+    }
+}
+
+/// The host and port of `base_url`, or the whole string when it does not
+/// parse as a URL.
+fn host_label(base_url: &str) -> String {
+    match reqwest::Url::parse(base_url) {
+        Ok(url) => match (url.host_str(), url.port()) {
+            (Some(host), Some(port)) => format!("{host}:{port}"),
+            (Some(host), None) => host.to_owned(),
+            _ => base_url.to_owned(),
+        },
+        Err(_) => base_url.to_owned(),
+    }
+}
+
 impl Client {
     /// Creates a client with a pooled HTTP client and a 120 second inactivity
     /// timeout.
@@ -86,9 +130,12 @@ impl Client {
 
     /// Creates a client for an endpoint Freyja does not ship, in one call.
     ///
-    /// Shorthand for [`EndpointConfig::new`] followed by [`Client::new`]. Reach
-    /// for the config builder directly when you also need a default model, a
-    /// key variable, extra headers, or a non-conventional auth style.
+    /// `name` labels the endpoint in error messages and in the `endpoint`
+    /// field of [`Error`]. Pass `None` to use the URL's host and port, such as
+    /// `localhost:8080`. `api_key` is the key, or `None` for a server that
+    /// needs none, such as a local llama.cpp or Ollama server. Reach for the
+    /// config builder directly when you also need a default model, a key
+    /// variable, extra headers, or a non-conventional auth style.
     ///
     /// ```no_run
     /// use freyja::{Client, Dialect};
@@ -99,14 +146,22 @@ impl Client {
     ///     "https://gateway.internal/v1",
     ///     std::env::var("GATEWAY_API_KEY").unwrap(),
     /// );
+    ///
+    /// let local = Client::custom(Dialect::OpenAiChat, None, "http://localhost:8080/v1", None);
     /// ```
     pub fn custom(
         dialect: Dialect,
-        name: impl Into<Arc<str>>,
+        name: impl Optional,
         base_url: impl Into<String>,
-        api_key: impl Into<String>,
+        api_key: impl Optional,
     ) -> Self {
-        Self::new(EndpointConfig::new(dialect, name, base_url), api_key)
+        let base_url = base_url.into();
+        let name = name.into_option().unwrap_or_else(|| host_label(&base_url));
+        Self::build(
+            EndpointConfig::new(dialect, name, base_url),
+            api_key.into_option(),
+            crate::transport::default_http(),
+        )
     }
 
     /// Creates a client for an endpoint that needs no credentials, such as a
@@ -187,7 +242,7 @@ impl Client {
     ///     EndpointPreset::Gemini.dialect(),
     ///     "gemini",
     ///     "https://generativelanguage.googleapis.com/v1beta",
-    ///     "key",
+    ///     None,
     /// );
     /// let request = GenerateRequest::new()
     ///     .model("gemini-3.5-flash")
@@ -553,6 +608,22 @@ mod tests {
     }
 
     #[test]
+    fn custom_takes_no_name_and_no_key() {
+        let client = Client::custom(Dialect::OpenAiChat, None, "http://localhost:8080/v1", None);
+        assert_eq!(&*client.config().name, "localhost:8080");
+        assert!(client.api_key.is_none());
+
+        let client = Client::custom(
+            Dialect::OpenAiChat,
+            None,
+            "https://api.deepseek.com/v1",
+            String::from("k"),
+        );
+        assert_eq!(&*client.config().name, "api.deepseek.com");
+        assert_eq!(client.api_key.as_deref(), Some("k"));
+    }
+
+    #[test]
     fn custom_builds_an_endpoint_freyja_does_not_ship() {
         let client = Client::custom(
             Dialect::OpenAiChat,
@@ -717,7 +788,7 @@ mod tests {
     /// A client that could never reach anything, which is the point: `check`
     /// must not need a reachable endpoint or a real key.
     fn offline(dialect: Dialect) -> Client {
-        Client::custom(dialect, "test", "http://127.0.0.1:1/v1", "unused")
+        Client::custom(dialect, "test", "http://127.0.0.1:1/v1", None)
     }
 
     fn ask() -> GenerateRequest {

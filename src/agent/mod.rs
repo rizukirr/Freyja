@@ -692,12 +692,7 @@ mod tests {
     }
 
     fn client() -> Client {
-        Client::custom(
-            Dialect::OpenAiChat,
-            "local",
-            "http://127.0.0.1:1",
-            "sk-test",
-        )
+        Client::custom(Dialect::OpenAiChat, "local", "http://127.0.0.1:1", None)
     }
 
     #[test]

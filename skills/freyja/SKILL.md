@@ -80,7 +80,7 @@ A real app needs two more things, both in [references/long-runs.md](references/l
 | Anthropic | `Client::from_env(EndpointPreset::Anthropic)?` | `ANTHROPIC_API_KEY` |
 | Gemini | `Client::from_env(EndpointPreset::Gemini)?` | `GEMINI_API_KEY` |
 | DeepSeek, Groq, OpenRouter and others | `Client::custom` with `Dialect::OpenAiChat` | your choice |
-| Ollama, llama.cpp, vLLM | the same, with any key such as `"none"` | none |
+| Ollama, llama.cpp, vLLM | the same, with `None` for the key | none |
 
 There are only those three presets. Everything else is a custom endpoint, and it has no default model, so name one:
 
@@ -96,8 +96,8 @@ fn clients() -> Result<(), Box<dyn std::error::Error>> {
     let deepseek = Client::custom(Dialect::OpenAiChat, "DeepSeek", "https://api.deepseek.com/v1", key);
     let _agent = Agent::new(deepseek).model("deepseek-chat");
 
-    // A local server started without a key ignores the key.
-    let local = Client::custom(Dialect::OpenAiChat, "local", "http://localhost:11434/v1", "none");
+    // A local server with no key.
+    let local = Client::custom(Dialect::OpenAiChat, "local", "http://localhost:11434/v1", None);
     let _agent = Agent::new(local).model("qwen3");
     Ok(())
 }

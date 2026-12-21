@@ -23,8 +23,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         std::env::var("LOCAL_BASE_URL").unwrap_or_else(|_| "http://localhost:11434/v1".into());
     let model = std::env::var("LOCAL_MODEL").unwrap_or_else(|_| "qwen3".into());
 
-    // A local server started without a key ignores this one.
-    let client = Client::custom(Dialect::OpenAiChat, "local", base_url, "none");
+    let client = Client::custom(Dialect::OpenAiChat, "local", base_url, None);
     let agent = Agent::new(client)
         .model(model)
         .tool(add)

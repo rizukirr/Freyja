@@ -2,6 +2,12 @@
 
 Notable changes per release. Freyja is pre-1.0, so a minor version may break.
 
+## Unreleased
+
+### Changed
+
+- `Client::custom` takes `None` for the name and for the API key. Without a name, errors use the URL's host and port, such as `localhost:8080`. Without a key, nothing is sent, for a local server such as llama.cpp or Ollama. Both still take a `&str` or a `String`, through the new `Optional` trait.
+
 ## 0.10.0 - 2026-12-20
 
 Long-running agents: a run saves each step as it finishes and can continue after a failure, large and old tool output is shortened, older steps are summarized before the context fills up, and a running agent takes messages. Two behaviors changed, described below.
