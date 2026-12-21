@@ -8,6 +8,7 @@
 
 - Breaking changes are accepted. Freyja is pre-1.0.
 - No new runtime dependency.
+- Performance and memory: `Client` gains no fields. Builder methods take `self` by value and move the config, never clone it. `from_preset` reads the environment once, at construction, never per request. `require_key` allocates nothing when a key is present. Cloning a `Client` costs no more than today.
 - The API key stays redacted in every `Debug` output.
 - `EndpointConfig` stays a public type with its public fields unchanged. Only its construction and builder methods become `pub(crate)`.
 - Do not change what any request sends on the wire.
