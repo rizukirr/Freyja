@@ -80,6 +80,7 @@ A config used only to read fields, such as `config.url()`, is read through `clie
 - Modify: `src/dialect/openai_responses/request.rs`
 - Modify: `src/dialect/openai_responses/response.rs`
 - Modify: `src/dialect/openai_responses/stream.rs`
+- Modify: `src/dialect/openai_chat/request.rs`
 
 - [ ] Step 1: In `src/endpoint/presets.rs`, rename `EndpointPreset` to `Preset`. Keep `api_key_env()` and `dialect()` public. Make `config()` `pub(crate)`. Delete `impl From<EndpointPreset> for EndpointConfig`. Update its module docs and tests to the new names.
 - [ ] Step 2: In `src/endpoint/mod.rs`, make `EndpointConfig::new` and every builder method (`auth`, `api_key_env`, `default_model`, `header`, `secret_header`, `path`, `query`, `secret_query`, `body`, `prompt_cache`, `token_limit_field`) `pub(crate)`. Keep `url`, `stream_url`, `is_secret_header`, `is_secret_query` and all fields public. Rewrite the doc examples on these items to use `Client` methods, since a doctest cannot call a `pub(crate)` item.
