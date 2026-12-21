@@ -215,10 +215,10 @@ A config used only to read fields, such as `config.url()`, is read through `clie
 - Modify: `skills/freyja/references/testing.md`
 - Modify: `CHANGELOG.md`
 
-- [ ] Step 1: Rewrite every client construction in the examples, the README and the skill files to the new API using the migration table. In `skills/freyja/SKILL.md`, the providers table lists `Client::from_preset(Preset::X)` for the presets, saying it reads the usual variable and `.api_key` overrides it, `Client::new(Dialect::OpenAiChat, url).api_key(key)` for other services, and the same without `.api_key` for local servers. Its `clients()` code block shows `from_preset` with `.default_model`, a DeepSeek client with `.api_key(std::env::var("DEEPSEEK_API_KEY")?)` and `.default_model`, and a local client with no key.
-- [ ] Step 2: In `CHANGELOG.md`, replace the existing `## Unreleased` section with one that says client creation was redesigned around `Client`, lists the new constructors and methods, says the old constructors and `EndpointPreset` were removed and `EndpointConfig` can no longer be built directly, and includes the migration table from this plan.
-- [ ] Step 3: Run this task's verify command.
-- [ ] Step 4: Commit.
+- [x] Step 1: Rewrite every client construction in the examples, the README and the skill files to the new API using the migration table. In `skills/freyja/SKILL.md`, the providers table lists `Client::from_preset(Preset::X)` for the presets, saying it reads the usual variable and `.api_key` overrides it, `Client::new(Dialect::OpenAiChat, url).api_key(key)` for other services, and the same without `.api_key` for local servers. Its `clients()` code block shows `from_preset` with `.default_model`, a DeepSeek client with `.api_key(std::env::var("DEEPSEEK_API_KEY")?)` and `.default_model`, and a local client with no key.
+- [x] Step 2: In `CHANGELOG.md`, replace the existing `## Unreleased` section with one that says client creation was redesigned around `Client`, lists the new constructors and methods, says the old constructors and `EndpointPreset` were removed and `EndpointConfig` can no longer be built directly, and includes the migration table from this plan.
+- [x] Step 3: Run this task's verify command.
+- [x] Step 4: Commit.
 
 ### Task 4: Docs site → verify: `cd /home/rizukirr/Projects/freyja-web/.vibe-worktrees/client-builder && ! grep -rnE "EndpointPreset|EndpointConfig::new|Client::custom|Client::from_env|without_key|with_http_client" docs src static/llms.txt && npm run build && npm test`
 
@@ -227,8 +227,8 @@ A config used only to read fields, such as `config.url()`, is read through `clie
 **Files:**
 - Modify: every file under `/home/rizukirr/Projects/freyja-web/.vibe-worktrees/client-builder/docs`, `/home/rizukirr/Projects/freyja-web/.vibe-worktrees/client-builder/src` and `/home/rizukirr/Projects/freyja-web/.vibe-worktrees/client-builder/static/llms.txt` that the verify grep matches, and `docs/reference/client.md` in that worktree.
 
-- [ ] Step 1: Run `npm ci` in the docs worktree if `node_modules` is missing.
-- [ ] Step 2: In `docs/reference/client.md`, replace the constructor sections with `Client::new`, `Client::from_preset` and `api_key`, then one section listing the configuration methods with a one-line description each, using the API block at the top of this plan. Keep the sections for the request methods as they are.
-- [ ] Step 3: Rewrite every other match of the verify grep to the new API using the migration table. Pages that explain a setting, such as headers or query keys on the custom endpoints page, keep their explanation and show it as a `Client` method.
-- [ ] Step 4: Run this task's verify command.
-- [ ] Step 5: Commit in the docs worktree, on its branch `repl-run/client-builder`.
+- [x] Step 1: Run `npm ci` in the docs worktree if `node_modules` is missing.
+- [x] Step 2: In `docs/reference/client.md`, replace the constructor sections with `Client::new`, `Client::from_preset` and `api_key`, then one section listing the configuration methods with a one-line description each, using the API block at the top of this plan. Keep the sections for the request methods as they are.
+- [x] Step 3: Rewrite every other match of the verify grep to the new API using the migration table. Pages that explain a setting, such as headers or query keys on the custom endpoints page, keep their explanation and show it as a `Client` method.
+- [x] Step 4: Run this task's verify command.
+- [x] Step 5: Commit in the docs worktree, on its branch `repl-run/client-builder`.
