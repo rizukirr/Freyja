@@ -241,10 +241,10 @@ A config used only to read fields, such as `config.url()`, is read through `clie
 - Modify: every file under `src`, `tests`, `examples`, `skills` and `benches`, and `README.md`, that the verify grep matches
 - Modify: `CHANGELOG.md`
 
-- [ ] Step 1: Replace the whole words `OpenAiResponses`, `OpenAiChat` and `OpenAi` with `OpenAI`, `OpenAIChat` and `OpenAI` in those files, in that order, for example with `grep -rlE '\bOpenAi(Chat|Responses)?\b' src tests examples skills README.md benches | xargs sed -i -E 's/\bOpenAiResponses\b/OpenAI/g; s/\bOpenAiChat\b/OpenAIChat/g; s/\bOpenAi\b/OpenAI/g'`. `Dialect::OpenAI` is the Responses API and `Dialect::OpenAIChat` is Chat Completions. Where a doc comment or doc page now reads ambiguously because `OpenAI` names the dialect, add the words "Responses API" next to it. This also renames the crate-internal `Family::OpenAi`, which keeps the code consistent. Longer identifiers such as `OpenAiChatProvider` are not whole-word matches and stay.
-- [ ] Step 2: In `CHANGELOG.md`, apply the same replacement only inside the `## Unreleased` section, and add a line there giving each old and new name: `Preset::OpenAi` to `Preset::OpenAI`, `Dialect::OpenAiResponses` to `Dialect::OpenAI`, `Dialect::OpenAiChat` to `Dialect::OpenAIChat`. Leave older release sections unchanged.
-- [ ] Step 3: Run `cargo fmt`, then this task's verify command.
-- [ ] Step 4: Commit.
+- [x] Step 1: Replace the whole words `OpenAiResponses`, `OpenAiChat` and `OpenAi` with `OpenAI`, `OpenAIChat` and `OpenAI` in those files, in that order, for example with `grep -rlE '\bOpenAi(Chat|Responses)?\b' src tests examples skills README.md benches | xargs sed -i -E 's/\bOpenAiResponses\b/OpenAI/g; s/\bOpenAiChat\b/OpenAIChat/g; s/\bOpenAi\b/OpenAI/g'`. `Dialect::OpenAI` is the Responses API and `Dialect::OpenAIChat` is Chat Completions. Where a doc comment or doc page now reads ambiguously because `OpenAI` names the dialect, add the words "Responses API" next to it. This also renames the crate-internal `Family::OpenAi`, which keeps the code consistent. Longer identifiers such as `OpenAiChatProvider` are not whole-word matches and stay.
+- [x] Step 2: In `CHANGELOG.md`, apply the same replacement only inside the `## Unreleased` section, and add a line there giving each old and new name: `Preset::OpenAi` to `Preset::OpenAI`, `Dialect::OpenAiResponses` to `Dialect::OpenAI`, `Dialect::OpenAiChat` to `Dialect::OpenAIChat`. Leave older release sections unchanged.
+- [x] Step 3: Run `cargo fmt`, then this task's verify command.
+- [x] Step 4: Commit.
 
 ### Task 6: Spell OpenAI on the docs site → verify: `cd /home/rizukirr/Projects/freyja-web/.vibe-worktrees/client-builder && ! grep -rnE "\bOpenAi(Chat|Responses)?\b" docs src static/llms.txt && npm run build && npm test`
 
@@ -253,6 +253,6 @@ A config used only to read fields, such as `config.url()`, is read through `clie
 **Files:**
 - Modify: every file under `docs`, `src` and `static/llms.txt` in `/home/rizukirr/Projects/freyja-web/.vibe-worktrees/client-builder` that the verify grep matches
 
-- [ ] Step 1: Apply the same whole-word replacement as Task 5 Step 1 to those files.
-- [ ] Step 2: Run this task's verify command.
-- [ ] Step 3: Commit in the docs worktree.
+- [x] Step 1: Apply the same whole-word replacement as Task 5 Step 1 to those files.
+- [x] Step 2: Run this task's verify command.
+- [x] Step 3: Commit in the docs worktree.
