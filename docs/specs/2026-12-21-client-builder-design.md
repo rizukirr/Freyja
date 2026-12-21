@@ -22,14 +22,14 @@ Client::from_env(...)
 
 1. `Client::new(dialect, base_url)` creates a client for any endpoint, with no key. `.api_key(key)` sets the key from a `&str` or `String` the caller loaded from any source. Without it no credential is sent. Criterion: a unit test checks the stored key is `None` after `new` and `Some` after `.api_key(..)`, and an integration test against a mock server sees no `Authorization` header when no key was set.
 2. Without `.label(...)`, the endpoint name is the URL's host and port, such as `localhost:8080`. `.label("deepseek")` replaces it. Criterion: a unit test checks both, through `client.config().name`.
-3. `Client::from_preset(Preset::X)` creates a client for OpenAI, Gemini or Anthropic with that preset's URL, dialect, name and default model, and no key until `.api_key(..)`. Criterion: a unit test per preset checks `config()` matches the old preset values.
-4. `Client::from_env(Preset::X)` returns `Result<Client, Error>` and reads the preset's usual variable. An unset or empty variable fails with `Error::MissingApiKey` naming the variable. Criterion: unit tests for the set and unset cases.
+3. `Client::from_preset(Preset::X)` creates a client for OpenAI, Gemini or Anthropic with that preset's URL, dialect, name and default model, and reads the key from the preset's usual variable, such as `ANTHROPIC_API_KEY`, when it is set and not empty. `.api_key(key)` overrides it. Criterion: a unit test per preset checks `config()` matches the old preset values, and a unit test checks `.api_key("k")` replaces whatever was read.
+4. A preset client with no key, because the variable was unset and `.api_key` was not called, fails its first request with `Error::MissingApiKey` naming the variable, before anything is sent. A `Client::new` client with no key sends no credential. There is no `Client::from_env`. Criterion: a unit test calls `generate` on a preset client whose key is cleared and gets `MissingApiKey` with the variable's name, and `grep -rn "fn from_env" src/client` finds nothing.
 5. There is no `key_from_env`. A custom endpoint's key comes from `.api_key(..)`, loaded however the caller likes. Criterion: `grep -rn "fn key_from_env" src` finds nothing.
 6. Every setting `EndpointConfig` has a builder for today is a chainable method on `Client`: `api_key`, `label`, `default_model`, `auth`, `header`, `secret_header`, `path`, `query`, `secret_query`, `body`, `prompt_cache`, `token_limit_field`, plus `http_client(reqwest::Client)`. Criterion: the existing integration tests for headers, query keys, auth styles, paths, token limit field, prompt cache and redaction pass after being rewritten to set these through `Client`.
 7. The old ways are gone: `Client::custom`, `Client::without_key`, `Client::with_http_client`, the old `Client::new(config, key)`, the `Client::from_env(config)` that takes a config, the `EndpointPreset` name, `impl From<EndpointPreset> for EndpointConfig`, and every public constructor or builder method on `EndpointConfig`. Criterion: `tests/public_api.rs` still compiles against the new surface, and `grep -rnE "pub fn (custom|without_key|with_http_client)\b" src` finds nothing, and `EndpointConfig::new` is not `pub`.
 8. `EndpointConfig` stays a public type, read through `client.config()`, with its public fields unchanged. Criterion: a test reads `client.config().default_model`.
 9. Everything builds and passes. Criterion: `cargo clippy --all-targets --all-features -- -D warnings`, `cargo test --all-features`, every example builds, and `skill-check` passes, all exit 0.
-10. The skill, the README, the examples and the CHANGELOG use only the new API. The CHANGELOG has an `Unreleased` entry with a table from each old call to its new form. Criterion: `grep -rnE "EndpointPreset|EndpointConfig::new|Client::custom|without_key|with_http_client" README.md skills examples` finds nothing.
+10. The skill, the README, the examples and the CHANGELOG use only the new API. The CHANGELOG has an `Unreleased` entry with a table from each old call to its new form. Criterion: `grep -rnE "EndpointPreset|EndpointConfig::new|Client::custom|Client::from_env|without_key|with_http_client" README.md skills examples` finds nothing.
 11. The docs site uses only the new API. Criterion: the same grep over `freyja-web/docs`, `freyja-web/src` and `freyja-web/static/llms.txt` finds nothing, and `npm run build` and `npm test` there exit 0.
 
 ## Non-goals
@@ -61,7 +61,8 @@ The key is never a constructor argument. `.api_key(impl Into<String>)` sets it o
 
 Brainstorm answers, decided without the user under repl:
 
-- The user corrected the summary: the key moves out of `new` into `.api_key(key)`, so it can come from any source. `from_preset` follows the same rule, and `key_from_env` was dropped.
+- The user corrected the summary: the key moves out of `new` into `.api_key(key)`, so it can come from any source, and `key_from_env` was dropped.
+- The user corrected it again: `from_preset` reads the preset's variable by default and `.api_key` overrides it. `from_env` became redundant and was dropped. A preset client still missing its key fails at the first request with the variable's name, so the clear error `from_env` gave is kept.
 - `EndpointPreset` is renamed `Preset`, as the user wrote it.
 - The rarer settings become methods on `Client`, so there is one type to learn.
 - There is no public way to build a client from an `EndpointConfig`.
