@@ -241,8 +241,8 @@ A config used only to read fields, such as `config.url()`, is read through `clie
 - Modify: every file under `src`, `tests`, `examples`, `skills` and `benches`, and `README.md`, that the verify grep matches
 - Modify: `CHANGELOG.md`
 
-- [ ] Step 1: Replace the whole words `OpenAi`, `OpenAiChat` and `OpenAiResponses` with `OpenAI`, `OpenAIChat` and `OpenAIResponses` in those files, for example with `grep -rlE '\bOpenAi(Chat|Responses)?\b' src tests examples skills README.md benches | xargs sed -i -E 's/\bOpenAi(Chat|Responses)?\b/OpenAI\1/g'`. This also renames the crate-internal `Family::OpenAi`, which keeps the code consistent. Longer identifiers such as `OpenAiChatProvider` are not whole-word matches and stay.
-- [ ] Step 2: In `CHANGELOG.md`, apply the same replacement only inside the `## Unreleased` section, and add a line there that the three names now spell `OpenAI` with a capital I, with the old and new name of each. Leave older release sections unchanged.
+- [ ] Step 1: Replace the whole words `OpenAiResponses`, `OpenAiChat` and `OpenAi` with `OpenAI`, `OpenAIChat` and `OpenAI` in those files, in that order, for example with `grep -rlE '\bOpenAi(Chat|Responses)?\b' src tests examples skills README.md benches | xargs sed -i -E 's/\bOpenAiResponses\b/OpenAI/g; s/\bOpenAiChat\b/OpenAIChat/g; s/\bOpenAi\b/OpenAI/g'`. `Dialect::OpenAI` is the Responses API and `Dialect::OpenAIChat` is Chat Completions. Where a doc comment or doc page now reads ambiguously because `OpenAI` names the dialect, add the words "Responses API" next to it. This also renames the crate-internal `Family::OpenAi`, which keeps the code consistent. Longer identifiers such as `OpenAiChatProvider` are not whole-word matches and stay.
+- [ ] Step 2: In `CHANGELOG.md`, apply the same replacement only inside the `## Unreleased` section, and add a line there giving each old and new name: `Preset::OpenAi` to `Preset::OpenAI`, `Dialect::OpenAiResponses` to `Dialect::OpenAI`, `Dialect::OpenAiChat` to `Dialect::OpenAIChat`. Leave older release sections unchanged.
 - [ ] Step 3: Run `cargo fmt`, then this task's verify command.
 - [ ] Step 4: Commit.
 
