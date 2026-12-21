@@ -79,30 +79,26 @@ A real app needs two more things, both in [references/long-runs.md](references/l
 | OpenAI | `Client::from_env(EndpointPreset::OpenAi)?` | `OPENAI_API_KEY` |
 | Anthropic | `Client::from_env(EndpointPreset::Anthropic)?` | `ANTHROPIC_API_KEY` |
 | Gemini | `Client::from_env(EndpointPreset::Gemini)?` | `GEMINI_API_KEY` |
-| DeepSeek, Groq, OpenRouter and others | an `EndpointConfig` with `Dialect::OpenAiChat` | your choice |
-| Ollama, llama.cpp, vLLM | the same, with `Client::without_key` | none |
+| DeepSeek, Groq, OpenRouter and others | `Client::custom` with `Dialect::OpenAiChat` | your choice |
+| Ollama, llama.cpp, vLLM | the same, with any key such as `"none"` | none |
 
 There are only those three presets. Everything else is a custom endpoint, and it has no default model, so name one:
 
 ```rust,no_run
-use freyja::{Client, Dialect, EndpointConfig, EndpointPreset, Error};
+use freyja::{Agent, Client, Dialect, EndpointPreset};
 
-fn clients() -> Result<(), Error> {
+fn clients() -> Result<(), Box<dyn std::error::Error>> {
     // A preset with another model.
     let _openai = Client::from_env(EndpointPreset::OpenAi.config().default_model("gpt-5.4-mini"))?;
 
     // Any OpenAI-compatible endpoint. The base URL ends before /chat/completions.
-    let _deepseek = Client::from_env(
-        EndpointConfig::new(Dialect::OpenAiChat, "DeepSeek", "https://api.deepseek.com/v1")
-            .api_key_env("DEEPSEEK_API_KEY")
-            .default_model("deepseek-chat"),
-    )?;
+    let key = std::env::var("DEEPSEEK_API_KEY")?;
+    let deepseek = Client::custom(Dialect::OpenAiChat, "DeepSeek", "https://api.deepseek.com/v1", key);
+    let _agent = Agent::new(deepseek).model("deepseek-chat");
 
-    // A local server with no key.
-    let _local = Client::without_key(
-        EndpointConfig::new(Dialect::OpenAiChat, "local", "http://localhost:11434/v1")
-            .default_model("qwen3"),
-    );
+    // A local server started without a key ignores the key.
+    let local = Client::custom(Dialect::OpenAiChat, "local", "http://localhost:11434/v1", "none");
+    let _agent = Agent::new(local).model("qwen3");
     Ok(())
 }
 ```
