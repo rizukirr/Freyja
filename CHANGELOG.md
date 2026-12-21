@@ -2,7 +2,9 @@
 
 Notable changes per release. Freyja is pre-1.0, so a minor version may break.
 
-## Unreleased
+## 0.11.0 - 2026-12-21
+
+A client is created through `Client` alone, with the key and every setting chained on it. This release breaks client setup code, and the table under Migrating maps each old call to its new form.
 
 ### Changed
 
