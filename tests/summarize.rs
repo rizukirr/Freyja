@@ -22,7 +22,7 @@ fn reply(content: &str, finish_reason: &str) -> &'static str {
 }
 
 fn summarizer_for(base: String) -> Summarizer {
-    let config = Client::new(Dialect::OpenAiChat, base).default_model("test-model");
+    let config = Client::new(Dialect::OpenAIChat, base).default_model("test-model");
     Summarizer::new(config.api_key("sk-test"))
 }
 
@@ -99,7 +99,7 @@ async fn dropped_turns_reach_the_model_as_a_summary() {
         reply("- The user is planning three days in Bergen", "stop"),
         reply("ok", "stop"),
     ]);
-    let config = Client::new(Dialect::OpenAiChat, base).default_model("test-model");
+    let config = Client::new(Dialect::OpenAIChat, base).default_model("test-model");
     let client = config.api_key("sk-test");
     let summarizer = Summarizer::new(client.clone());
     let agent = Agent::new(client).memory(Window::last(1).summarize(summarizer));

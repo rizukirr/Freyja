@@ -30,7 +30,7 @@ fn reply(content: &str) -> &'static str {
 }
 
 fn summarizer_for(base: String) -> Summarizer {
-    let config = Client::new(Dialect::OpenAiChat, base).default_model("test-model");
+    let config = Client::new(Dialect::OpenAIChat, base).default_model("test-model");
     Summarizer::new(config.api_key("sk-test"))
 }
 

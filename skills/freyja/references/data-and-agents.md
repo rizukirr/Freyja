@@ -9,7 +9,7 @@ use freyja::{Agent, Client, Preset, Error, Index};
 
 async fn docs_agent() -> Result<Agent, Error> {
     // Anthropic has no embeddings, so embed with OpenAI or Gemini.
-    let embedder = Client::from_preset(Preset::OpenAi);
+    let embedder = Client::from_preset(Preset::OpenAI);
     let index = Index::new(embedder, "text-embedding-3-small");
     index
         .add([

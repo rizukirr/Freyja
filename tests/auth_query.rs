@@ -19,7 +19,7 @@ fn request_line(head: &str) -> String {
 #[tokio::test]
 async fn the_key_travels_as_the_named_query_parameter() {
     let (base, requests) = serve(&[ok_response()]);
-    let config = Client::new(Dialect::OpenAiChat, base)
+    let config = Client::new(Dialect::OpenAIChat, base)
         .default_model("test-model")
         .auth(Auth::Query("key"));
 
@@ -37,7 +37,7 @@ async fn the_key_travels_as_the_named_query_parameter() {
 #[tokio::test]
 async fn auth_replaces_a_caller_parameter_of_the_same_name() {
     let (base, requests) = serve(&[ok_response()]);
-    let config = Client::new(Dialect::OpenAiChat, base)
+    let config = Client::new(Dialect::OpenAIChat, base)
         .default_model("test-model")
         .auth(Auth::Query("key"))
         .query("key", "not-the-credential")
@@ -81,7 +81,7 @@ async fn a_streaming_url_carries_the_credential_and_alt_sse() {
 #[tokio::test]
 async fn an_endpoint_needing_no_key_sends_no_parameter() {
     let (base, requests) = serve(&[ok_response()]);
-    let config = Client::new(Dialect::OpenAiChat, base)
+    let config = Client::new(Dialect::OpenAIChat, base)
         .default_model("test-model")
         .auth(Auth::None);
 
@@ -100,7 +100,7 @@ async fn a_query_credential_is_withheld_from_a_transport_error() {
     // Named so the heuristic added in #40 would miss it: the point is that the
     // exact name is known, not guessed. Port 1 refuses, so the failure carries
     // the URL it tried.
-    let config = Client::new(Dialect::OpenAiChat, "http://127.0.0.1:1")
+    let config = Client::new(Dialect::OpenAIChat, "http://127.0.0.1:1")
         .default_model("test-model")
         .auth(Auth::Query("passport"))
         .query("api-version", "2024-02-01");

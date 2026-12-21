@@ -9,6 +9,7 @@ Notable changes per release. Freyja is pre-1.0, so a minor version may break.
 - **Breaking: a client is created through `Client` alone.** `Client::new(dialect, url)` makes a client for any endpoint with no key, and `Client::from_preset(Preset::X)` makes one for OpenAI, Anthropic or Gemini and reads the preset's usual variable once, when it is built. A preset client with no key fails its first request with `Error::MissingApiKey` naming the variable, so `from_preset` returns a `Client` and not a `Result`.
 - `Client` gains chainable methods: `api_key` sets or overrides the key from any source, `label` names the client, and `default_model`, `auth`, `header`, `secret_header`, `path`, `query`, `secret_query`, `body`, `prompt_cache`, `token_limit_field` and `http_client` change the rest. Each takes `self` and returns `Self`.
 - `EndpointPreset` is now `Preset`.
+- Renamed `Preset::OpenAi` to `Preset::OpenAI`, `Dialect::OpenAiResponses` to `Dialect::OpenAI` and `Dialect::OpenAiChat` to `Dialect::OpenAIChat`.
 
 ### Removed
 

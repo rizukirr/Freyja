@@ -17,7 +17,7 @@ fn reply(content: &str) -> &'static str {
 }
 
 fn client(base: String) -> Client {
-    Client::new(Dialect::OpenAiChat, base)
+    Client::new(Dialect::OpenAIChat, base)
         .default_model("test-model")
         .api_key("sk-test")
 }

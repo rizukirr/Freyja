@@ -9,7 +9,7 @@ use serde_json::Value;
 /// What one dialect's frame meant, before neutralization.
 ///
 /// `slot` is whatever integer the dialect uses to correlate parts: Anthropic's
-/// content-block index, OpenAiChat's tool-call index, Responses' output index,
+/// content-block index, OpenAIChat's tool-call index, Responses' output index,
 /// Gemini's step index. The meanings differ, which is exactly why this type is
 /// private, the assembler only needs the numbers to be consistent within one
 /// stream, not to mean the same thing across dialects.
@@ -244,7 +244,7 @@ impl Assembler {
     /// Called when the body closes: flushes calls the dialect never ended, then
     /// emits the terminal event.
     ///
-    /// OpenAiChat has no end frame at all, so without this its tool calls would
+    /// OpenAIChat has no end frame at all, so without this its tool calls would
     /// be silently dropped.
     pub(super) fn close(&mut self, out: &mut Vec<StreamEvent>) {
         let mut slots: Vec<usize> = self.pending.keys().copied().collect();
@@ -534,7 +534,7 @@ mod tests {
             &mut out,
         );
 
-        // OpenAiChat never sends an end frame; the body simply closes.
+        // OpenAIChat never sends an end frame; the body simply closes.
         assembler.close(&mut out);
 
         assert_eq!(

@@ -99,14 +99,14 @@ pub enum BatchOutcome {
 /// The two batch APIs Freyja speaks.
 enum Family {
     /// OpenAI, with the path its batch lines post to.
-    OpenAi(&'static str),
+    OpenAI(&'static str),
     Anthropic,
 }
 
 fn family(config: &EndpointConfig) -> Result<Family, Error> {
     match config.dialect {
-        Dialect::OpenAiResponses => Ok(Family::OpenAi("/v1/responses")),
-        Dialect::OpenAiChat => Ok(Family::OpenAi("/v1/chat/completions")),
+        Dialect::OpenAI => Ok(Family::OpenAI("/v1/responses")),
+        Dialect::OpenAIChat => Ok(Family::OpenAI("/v1/chat/completions")),
         Dialect::Anthropic => Ok(Family::Anthropic),
         Dialect::Gemini => Err(refusal::unsupported(config, refusal::BATCH)),
     }
@@ -251,7 +251,7 @@ impl Client {
         let family = family(&self.config)?;
         validate(&self.config, requests)?;
         match family {
-            Family::OpenAi(endpoint) => openai::submit(self, endpoint, requests).await,
+            Family::OpenAI(endpoint) => openai::submit(self, endpoint, requests).await,
             Family::Anthropic => anthropic::submit(self, requests).await,
         }
     }
@@ -262,7 +262,7 @@ impl Client {
         let family = family(&self.config)?;
         let id = batch_id(&self.config, id)?;
         match family {
-            Family::OpenAi(_) => openai::get(self, id).await.map(|(batch, _)| batch),
+            Family::OpenAI(_) => openai::get(self, id).await.map(|(batch, _)| batch),
             Family::Anthropic => anthropic::get(self, id).await,
         }
     }
@@ -277,7 +277,7 @@ impl Client {
         let family = family(&self.config)?;
         let id = batch_id(&self.config, id)?;
         match family {
-            Family::OpenAi(_) => openai::results(self, id).await,
+            Family::OpenAI(_) => openai::results(self, id).await,
             Family::Anthropic => anthropic::results(self, id).await,
         }
     }
@@ -289,7 +289,7 @@ impl Client {
         let family = family(&self.config)?;
         let id = batch_id(&self.config, id)?;
         match family {
-            Family::OpenAi(_) => openai::cancel(self, id).await,
+            Family::OpenAI(_) => openai::cancel(self, id).await,
             Family::Anthropic => anthropic::cancel(self, id).await,
         }
     }

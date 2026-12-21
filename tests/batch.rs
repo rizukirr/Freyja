@@ -54,7 +54,7 @@ async fn openai_uploads_a_jsonl_file_then_creates_the_batch() {
             r#"{"id":"batch_1","status":"validating","request_counts":{"total":2,"completed":0,"failed":0}}"#,
         ),
     ]);
-    let client = Client::new(Dialect::OpenAiResponses, base)
+    let client = Client::new(Dialect::OpenAI, base)
         .api_key("key")
         .label("openai");
     let batch = client.submit_batch(&[hi("a"), hi("b")]).await.unwrap();
@@ -90,7 +90,7 @@ async fn openai_chat_lines_post_to_chat_completions() {
         http("200 OK", r#"{"id":"file-1"}"#),
         http("200 OK", r#"{"id":"batch_1","status":"validating"}"#),
     ]);
-    let client = Client::new(Dialect::OpenAiChat, base)
+    let client = Client::new(Dialect::OpenAIChat, base)
         .api_key("key")
         .label("openai");
     client.submit_batch(&[hi("a")]).await.unwrap();
@@ -116,7 +116,7 @@ async fn openai_results_read_both_files_across_chunks() {
         chunked(&[head, &tail]),
         chunked(&[failed]),
     ]);
-    let client = Client::new(Dialect::OpenAiResponses, base)
+    let client = Client::new(Dialect::OpenAI, base)
         .api_key("key")
         .label("openai");
     let results = client.batch_results("batch_1").await.unwrap();
@@ -157,7 +157,7 @@ async fn a_parsed_batch_response_equals_what_generate_returns() {
         ),
         chunked(&[&format!("{wrapped}\n")]),
     ]);
-    let client = Client::new(Dialect::OpenAiResponses, base)
+    let client = Client::new(Dialect::OpenAI, base)
         .api_key("key")
         .label("openai");
     let direct = client.generate(&hi("a").request).await.unwrap();
@@ -256,7 +256,7 @@ async fn cancel_posts_to_each_providers_cancel_path() {
             r#"{"id":"msgbatch_1","processing_status":"canceling"}"#,
         ),
     ]);
-    let openai = Client::new(Dialect::OpenAiResponses, base.clone())
+    let openai = Client::new(Dialect::OpenAI, base.clone())
         .api_key("key")
         .label("openai");
     let anthropic = Client::new(Dialect::Anthropic, base)

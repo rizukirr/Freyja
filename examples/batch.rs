@@ -11,7 +11,7 @@ use std::time::Duration;
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let clients = [
-        Client::from_preset(Preset::OpenAi).default_model("gpt-5.4-mini"),
+        Client::from_preset(Preset::OpenAI).default_model("gpt-5.4-mini"),
         Client::from_preset(Preset::Anthropic),
     ];
     let request = GenerateRequest::new()

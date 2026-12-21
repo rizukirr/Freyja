@@ -66,7 +66,7 @@ fn transcript_with_a_call_the_window_will_split_from_its_result() -> Vec<Message
 #[tokio::test]
 async fn a_naive_backend_cutting_between_a_call_and_its_result_still_sends_a_valid_request() {
     let (base, requests) = serve(&[ok_response()]);
-    let config = Client::new(Dialect::OpenAiChat, base).default_model("test-model");
+    let config = Client::new(Dialect::OpenAIChat, base).default_model("test-model");
     let storage = Naive {
         messages: transcript_with_a_call_the_window_will_split_from_its_result(),
         keep: 2,

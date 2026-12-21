@@ -16,7 +16,7 @@ fn ask() -> GenerateRequest {
 #[tokio::test]
 async fn a_classified_header_reaches_the_server_intact() {
     let (base, requests) = serve(&[ok_response()]);
-    let config = Client::new(Dialect::OpenAiChat, base)
+    let config = Client::new(Dialect::OpenAIChat, base)
         .default_model("test-model")
         .secret_header("x-acme-passport", "live-passport");
 
@@ -33,7 +33,7 @@ async fn a_classified_header_reaches_the_server_intact() {
 #[tokio::test]
 async fn a_classified_query_parameter_reaches_the_server_intact() {
     let (base, requests) = serve(&[ok_response()]);
-    let config = Client::new(Dialect::OpenAiChat, base)
+    let config = Client::new(Dialect::OpenAIChat, base)
         .default_model("test-model")
         .secret_query("sig", "live-signature");
 
@@ -58,7 +58,7 @@ async fn classification_does_not_disturb_header_precedence() {
     // `secret_header` delegates to `header`, so the later of two same-named
     // entries still wins whichever builder wrote it.
     let (base, requests) = serve(&[ok_response()]);
-    let config = Client::new(Dialect::OpenAiChat, base)
+    let config = Client::new(Dialect::OpenAIChat, base)
         .default_model("test-model")
         .header("x-route", "first")
         .secret_header("x-route", "second");
@@ -82,7 +82,7 @@ async fn classification_does_not_disturb_header_precedence() {
 #[test]
 fn debug_withholds_what_the_caller_classified() {
     // Neither name contains a marker the heuristic knows, which is the point.
-    let config = Client::new(Dialect::OpenAiChat, "https://gw.test/v1")
+    let config = Client::new(Dialect::OpenAIChat, "https://gw.test/v1")
         .header("x-acme-tenant", "engineering")
         .secret_header("x-acme-passport", "live-passport")
         .query("api-version", "2024-02-01")
@@ -101,7 +101,7 @@ fn debug_withholds_what_the_caller_classified() {
 fn debug_still_withholds_an_unclassified_credential_shaped_name() {
     // The backstop: a caller who classifies nothing keeps what they have today.
     let config =
-        Client::new(Dialect::OpenAiChat, "https://gw.test/v1").header("x-api-key", "live-key");
+        Client::new(Dialect::OpenAIChat, "https://gw.test/v1").header("x-api-key", "live-key");
 
     assert!(!format!("{config:?}").contains("live-key"));
 }
@@ -111,7 +111,7 @@ async fn a_classified_query_parameter_is_withheld_from_a_transport_error() {
     // Port 1 refuses, so the failure carries the URL it tried. Neither name
     // contains a marker the heuristic knows, so the classification is doing
     // the work.
-    let config = Client::new(Dialect::OpenAiChat, "http://127.0.0.1:1")
+    let config = Client::new(Dialect::OpenAIChat, "http://127.0.0.1:1")
         .default_model("test-model")
         .secret_query("sig", "live-signature")
         .query("api-version", "2024-02-01");
@@ -132,7 +132,7 @@ async fn a_classified_query_parameter_is_withheld_from_a_transport_error() {
 fn a_name_classified_in_one_place_is_not_classified_in_the_other() {
     // A header and a query parameter that share a name are different values,
     // and only one of them was said to be a credential.
-    let config = Client::new(Dialect::OpenAiChat, "https://gw.test/v1")
+    let config = Client::new(Dialect::OpenAIChat, "https://gw.test/v1")
         .secret_query("sig", "live-signature")
         .header("sig", "a-routing-hint");
 

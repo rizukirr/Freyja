@@ -133,7 +133,7 @@ impl Storage for Shared {
 }
 
 fn agent_for(base: String) -> Agent {
-    let config = Client::new(Dialect::OpenAiChat, base).default_model("test-model");
+    let config = Client::new(Dialect::OpenAIChat, base).default_model("test-model");
     Agent::new(config.api_key("sk-test"))
 }
 
@@ -484,7 +484,7 @@ async fn clearing_twice_succeeds_on_in_memory_storage() {
 #[tokio::test]
 async fn configuration_survives_a_clear() {
     let (base, requests) = serve(&[ok_response(), ok_response()]);
-    let config = Client::new(Dialect::OpenAiChat, base).default_model("test-model");
+    let config = Client::new(Dialect::OpenAIChat, base).default_model("test-model");
     let agent = Agent::new(config.api_key("sk-test"))
         .system("be terse")
         .tool(add);
@@ -613,7 +613,7 @@ async fn a_backend_can_trim_with_the_published_rule() {
     // the same rule InMemoryStorage does, without reimplementing it.
     let (base, requests) = serve(&[ok_response()]);
     let agent = Agent::new(
-        Client::new(Dialect::OpenAiChat, base)
+        Client::new(Dialect::OpenAIChat, base)
             .default_model("m")
             .api_key("sk-test"),
     );

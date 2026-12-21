@@ -138,7 +138,7 @@ mod tests {
     use crate::{Dialect, EndpointConfig};
 
     fn config() -> EndpointConfig {
-        EndpointConfig::new(Dialect::OpenAiChat, "test-endpoint", "https://api.test/v1")
+        EndpointConfig::new(Dialect::OpenAIChat, "test-endpoint", "https://api.test/v1")
             .default_model("test-model")
     }
 

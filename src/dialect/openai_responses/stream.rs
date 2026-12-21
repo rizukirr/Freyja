@@ -148,7 +148,7 @@ mod tests {
     use crate::Preset;
 
     fn config() -> crate::endpoint::EndpointConfig {
-        Preset::OpenAi.config()
+        Preset::OpenAI.config()
     }
 
     /// Streaming must reproduce, part for part, what `parse()` builds from the

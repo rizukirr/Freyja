@@ -692,7 +692,7 @@ mod tests {
     }
 
     fn client() -> Client {
-        Client::new(Dialect::OpenAiChat, "http://127.0.0.1:1").label("local")
+        Client::new(Dialect::OpenAIChat, "http://127.0.0.1:1").label("local")
     }
 
     #[test]

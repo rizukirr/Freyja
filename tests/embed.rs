@@ -21,7 +21,7 @@ async fn openai_posts_to_embeddings_under_the_base_with_the_key() {
     let (base, requests) = serve(&[ok(
         r#"{"data":[{"index":0,"embedding":[1.0,0.0]},{"index":1,"embedding":[0.9,0.1]}],"usage":{"prompt_tokens":6,"total_tokens":6}}"#,
     )]);
-    let config = Client::new(Dialect::OpenAiResponses, base)
+    let config = Client::new(Dialect::OpenAI, base)
         .path("/custom/responses")
         .query("api-version", "1");
     let embeddings = config
@@ -99,7 +99,7 @@ async fn an_error_status_is_a_typed_error() {
         .into_boxed_str(),
     );
     let (base, _requests) = serve(&[response]);
-    let config = Client::new(Dialect::OpenAiChat, base);
+    let config = Client::new(Dialect::OpenAIChat, base);
     let error = config
         .api_key("key")
         .embed(&EmbedRequest::new("nope", ["a"]))

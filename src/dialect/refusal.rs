@@ -117,21 +117,21 @@ pub(crate) struct Refusal {
 #[cfg(test)]
 pub(crate) const REFUSALS: &[Refusal] = &[
     Refusal {
-        dialect: Dialect::OpenAiResponses,
+        dialect: Dialect::OpenAI,
         capability: NON_TEXT_SYSTEM,
         evidence: Evidence::Probed,
         note: "`Invalid value: 'input_image'. Supported values are: 'input_text'.` \
                for both the system and developer roles.",
     },
     Refusal {
-        dialect: Dialect::OpenAiResponses,
+        dialect: Dialect::OpenAI,
         capability: IMAGES_OUTSIDE_USER,
         evidence: Evidence::Probed,
         note: "An assistant turn takes `output_text` and `refusal` and nothing \
                else; `input_image` and `output_image` are both rejected by name.",
     },
     Refusal {
-        dialect: Dialect::OpenAiResponses,
+        dialect: Dialect::OpenAI,
         capability: FILES_OUTSIDE_USER,
         evidence: Evidence::Probed,
         note: "An `input_file` on an assistant turn: `Invalid value: 'input_file'. \
@@ -139,7 +139,7 @@ pub(crate) const REFUSALS: &[Refusal] = &[
                on a user turn was read.",
     },
     Refusal {
-        dialect: Dialect::OpenAiResponses,
+        dialect: Dialect::OpenAI,
         capability: AUDIO_OUTSIDE_USER,
         evidence: Evidence::Probed,
         note: "An assistant turn takes `output_text` and `refusal` and nothing \
@@ -148,7 +148,7 @@ pub(crate) const REFUSALS: &[Refusal] = &[
                every audio request on this API gets, so it settles nothing.",
     },
     Refusal {
-        dialect: Dialect::OpenAiResponses,
+        dialect: Dialect::OpenAI,
         capability: AUDIO_LINKS,
         evidence: Evidence::Structural,
         note: "`input_audio` holds `data` and `format` and nothing else, the \
@@ -156,14 +156,14 @@ pub(crate) const REFUSALS: &[Refusal] = &[
                required parameter: ...input_audio.data`.",
     },
     Refusal {
-        dialect: Dialect::OpenAiChat,
+        dialect: Dialect::OpenAIChat,
         capability: AUDIO_OUTSIDE_USER,
         evidence: Evidence::Probed,
         note: "`Audio URLs are only allowed for messages with role 'user', but \
                this message with role 'assistant' contains an audio URL.`",
     },
     Refusal {
-        dialect: Dialect::OpenAiChat,
+        dialect: Dialect::OpenAIChat,
         capability: AUDIO_LINKS,
         evidence: Evidence::Probed,
         note: "An `input_audio` with a `url`: `Missing required parameter: \
@@ -171,7 +171,7 @@ pub(crate) const REFUSALS: &[Refusal] = &[
                base64 data and a format, and no URL.",
     },
     Refusal {
-        dialect: Dialect::OpenAiChat,
+        dialect: Dialect::OpenAIChat,
         capability: FILE_LINKS,
         evidence: Evidence::Probed,
         note: "A `file` part with `file_url`: `Missing required parameter: \
@@ -179,7 +179,7 @@ pub(crate) const REFUSALS: &[Refusal] = &[
                `file_data` or a `file_id` from the Files API, and no URL.",
     },
     Refusal {
-        dialect: Dialect::OpenAiChat,
+        dialect: Dialect::OpenAIChat,
         capability: CONVERSATION_CONTINUATION,
         evidence: Evidence::Structural,
         note: "Chat Completions is stateless. There is no response id to continue \

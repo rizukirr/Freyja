@@ -221,7 +221,7 @@ mod tests {
             .message(Message::text(Role::User, "What is 20 + 22?"))
             .message(response.to_message())
             .message(Message::tool_result("call_1", "42"));
-        let config = Preset::OpenAi.config();
+        let config = Preset::OpenAI.config();
         let json = serde_json::to_value(Request::build(&follow_up, &config).unwrap()).unwrap();
         let input = json["input"].as_array().unwrap();
 

@@ -15,7 +15,7 @@ fn ask() -> GenerateRequest {
 #[tokio::test]
 async fn an_explicit_path_and_query_reach_the_server() {
     let (base, requests) = serve(&[ok_response()]);
-    let config = Client::new(Dialect::OpenAiChat, base)
+    let config = Client::new(Dialect::OpenAIChat, base)
         .default_model("test-model")
         .path("/openai/deployments/gpt4/chat/completions")
         .query("api-version", "2024-02-01");
@@ -36,7 +36,7 @@ async fn an_explicit_path_and_query_reach_the_server() {
 #[tokio::test]
 async fn a_query_value_arrives_percent_encoded() {
     let (base, requests) = serve(&[ok_response()]);
-    let config = Client::new(Dialect::OpenAiChat, base)
+    let config = Client::new(Dialect::OpenAIChat, base)
         .default_model("test-model")
         .query("filter", "a b");
 
@@ -59,7 +59,7 @@ async fn a_query_value_arrives_percent_encoded() {
 async fn an_unparseable_base_url_fails_at_send() {
     // The fallback concatenation hands `reqwest` a string it will reject, so
     // the failure stays a transport error naming the endpoint.
-    let config = Client::new(Dialect::OpenAiChat, "not a url").default_model("test-model");
+    let config = Client::new(Dialect::OpenAIChat, "not a url").default_model("test-model");
 
     let error = config
         .api_key("sk-test")
@@ -86,7 +86,7 @@ async fn a_credential_shaped_query_parameter_is_withheld_from_a_transport_error(
     // Port 1 refuses, so the failure carries the URL it tried. `Debug` already
     // withholds this value, and an error reaches a log far more often than a
     // config does.
-    let config = Client::new(Dialect::OpenAiChat, "http://127.0.0.1:1")
+    let config = Client::new(Dialect::OpenAIChat, "http://127.0.0.1:1")
         .default_model("test-model")
         .query("api-version", "2024-02-01")
         .query("key", "super-secret");

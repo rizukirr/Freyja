@@ -55,7 +55,7 @@ fn lookup_order(order_id: String) -> Result<String, String> {
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let client = Client::from_preset(Preset::OpenAi);
+    let client = Client::from_preset(Preset::OpenAI);
 
     let agent = Agent::new(client)
         .system("You are a support agent. Look up an order before talking about it.")
@@ -76,11 +76,11 @@ A real app needs two more things, both in [references/long-runs.md](references/l
 
 | Provider | Client | Key variable |
 |---|---|---|
-| OpenAI | `Client::from_preset(Preset::OpenAi)` | `OPENAI_API_KEY` |
+| OpenAI | `Client::from_preset(Preset::OpenAI)` | `OPENAI_API_KEY` |
 | Anthropic | `Client::from_preset(Preset::Anthropic)` | `ANTHROPIC_API_KEY` |
 | Gemini | `Client::from_preset(Preset::Gemini)` | `GEMINI_API_KEY` |
-| DeepSeek, Groq, OpenRouter and others | `Client::new(Dialect::OpenAiChat, url).api_key(key)` | your choice |
-| Ollama, llama.cpp, vLLM | `Client::new(Dialect::OpenAiChat, url)`, with no `.api_key` | none |
+| DeepSeek, Groq, OpenRouter and others | `Client::new(Dialect::OpenAIChat, url).api_key(key)` | your choice |
+| Ollama, llama.cpp, vLLM | `Client::new(Dialect::OpenAIChat, url)`, with no `.api_key` | none |
 
 There are only those three presets. Everything else is a custom endpoint, and it has no default model, so name one:
 
@@ -89,17 +89,17 @@ use freyja::{Agent, Client, Dialect, Preset};
 
 fn clients() -> Result<(), Box<dyn std::error::Error>> {
     // A preset with another model.
-    let _openai = Client::from_preset(Preset::OpenAi).default_model("gpt-5.4-mini");
+    let _openai = Client::from_preset(Preset::OpenAI).default_model("gpt-5.4-mini");
 
     // Any OpenAI-compatible endpoint. The base URL ends before /chat/completions.
-    let deepseek = Client::new(Dialect::OpenAiChat, "https://api.deepseek.com/v1")
+    let deepseek = Client::new(Dialect::OpenAIChat, "https://api.deepseek.com/v1")
         .api_key(std::env::var("DEEPSEEK_API_KEY")?)
         .label("DeepSeek")
         .default_model("deepseek-chat");
     let _agent = Agent::new(deepseek);
 
     // A local server with no key.
-    let local = Client::new(Dialect::OpenAiChat, "http://localhost:11434/v1");
+    let local = Client::new(Dialect::OpenAIChat, "http://localhost:11434/v1");
     let _agent = Agent::new(local).model("qwen3");
     Ok(())
 }

@@ -96,12 +96,12 @@ fn canned(body: &str) -> &'static str {
 }
 
 fn client(base: String) -> Client {
-    Client::new(Dialect::OpenAiChat, base)
+    Client::new(Dialect::OpenAIChat, base)
         .default_model("test-model")
         .api_key("sk-test")
 }
 
-/// The OpenAiChat dialect never emits `OutputContent::Reasoning`, so anything
+/// The OpenAIChat dialect never emits `OutputContent::Reasoning`, so anything
 /// testing opaque state speaks Anthropic instead.
 fn anthropic_client(base: String) -> Client {
     Client::new(Dialect::Anthropic, base)
@@ -736,7 +736,7 @@ async fn the_settings_reach_the_wire() {
 async fn extra_for_reaches_the_wire() {
     let (base, requests) = serve(&[canned(ANSWER)]);
     let agent = Agent::new(client(base)).extra_for(
-        Dialect::OpenAiChat,
+        Dialect::OpenAIChat,
         serde_json::json!({"sentinel_field": "sentinel-value"}),
     );
 

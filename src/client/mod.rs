@@ -24,7 +24,7 @@ use std::time::Duration;
 /// # async fn run() -> Result<(), freyja::Error> {
 /// use freyja::{Client, GenerateRequest, Message, Preset, Role};
 ///
-/// let client = Client::from_preset(Preset::OpenAi);
+/// let client = Client::from_preset(Preset::OpenAI);
 /// let response = client
 ///     .generate(&GenerateRequest::new().message(Message::text(Role::User, "Hi")))
 ///     .await?;
@@ -94,12 +94,12 @@ impl Client {
     /// use freyja::{Client, Dialect};
     ///
     /// # fn run() -> Result<(), std::env::VarError> {
-    /// let client = Client::new(Dialect::OpenAiChat, "https://api.deepseek.com/v1")
+    /// let client = Client::new(Dialect::OpenAIChat, "https://api.deepseek.com/v1")
     ///     .api_key(std::env::var("DEEPSEEK_API_KEY")?)
     ///     .label("DeepSeek")
     ///     .default_model("deepseek-chat");
     ///
-    /// let local = Client::new(Dialect::OpenAiChat, "http://localhost:8080/v1");
+    /// let local = Client::new(Dialect::OpenAIChat, "http://localhost:8080/v1");
     /// # Ok(())
     /// # }
     /// ```
@@ -245,7 +245,7 @@ impl Client {
     }
 
     /// Chooses which field carries the output token cap on a
-    /// [`Dialect::OpenAiChat`] endpoint, for one that has moved to
+    /// [`Dialect::OpenAIChat`] endpoint, for one that has moved to
     /// `max_completion_tokens`.
     pub fn token_limit_field(mut self, field: TokenLimitField) -> Self {
         self.config = self.config.token_limit_field(field);
@@ -335,7 +335,7 @@ impl Client {
     /// #     .model("m")
     /// #     .message(Message::text(Role::User, "Hi"))
     /// #     .tool_choice(ToolChoice::Required);
-    /// let usable: Vec<_> = [Preset::OpenAi, Preset::Gemini]
+    /// let usable: Vec<_> = [Preset::OpenAI, Preset::Gemini]
     ///     .into_iter()
     ///     .map(Client::from_preset)
     ///     .filter(|client| client.check(&request).is_ok())
@@ -378,7 +378,7 @@ impl Client {
     /// # async fn run() -> Result<(), freyja::Error> {
     /// use freyja::{Client, EmbedRequest, Preset, cosine_similarity};
     ///
-    /// let client = Client::from_preset(Preset::OpenAi);
+    /// let client = Client::from_preset(Preset::OpenAI);
     /// let request = EmbedRequest::new("text-embedding-3-small", ["reset my password", "forgot my login"]);
     /// let embeddings = client.embed(&request).await?;
     /// let [a, b] = &embeddings.vectors[..] else { unreachable!() };
@@ -491,7 +491,7 @@ impl Client {
     /// # async fn run() -> Result<(), freyja::Error> {
     /// use freyja::{Client, GenerateRequest, Message, Preset, Role, StreamEvent};
     ///
-    /// let client = Client::from_preset(Preset::OpenAi);
+    /// let client = Client::from_preset(Preset::OpenAI);
     /// let request = GenerateRequest::new().message(Message::text(Role::User, "Hi"));
     ///
     /// let mut stream = client.stream(&request).await?;
@@ -590,7 +590,7 @@ mod tests {
 
     #[test]
     fn debug_never_prints_the_api_key() {
-        let client = Client::from_preset(Preset::OpenAi).api_key("sk-secret-value");
+        let client = Client::from_preset(Preset::OpenAI).api_key("sk-secret-value");
         let rendered = format!("{client:?}");
 
         assert!(!rendered.contains("sk-secret-value"), "{rendered}");
@@ -598,7 +598,7 @@ mod tests {
 
         // The distinction between "no key" and "a key I will not show you"
         // stays visible, since it is the usual cause of a 401.
-        let keyless = Client::new(Dialect::OpenAiChat, LOCAL);
+        let keyless = Client::new(Dialect::OpenAIChat, LOCAL);
         assert!(format!("{keyless:?}").contains("<none>"));
     }
 
@@ -607,7 +607,7 @@ mod tests {
         // The client redacts its own key, then printed its config verbatim one
         // field over. A gateway wanting a second credential has nowhere else to
         // put it, so the redaction has to reach here too.
-        let client = Client::new(Dialect::OpenAiChat, "https://gw.test/v1")
+        let client = Client::new(Dialect::OpenAIChat, "https://gw.test/v1")
             .api_key("sk-primary")
             .header("x-gateway-token", "tok-secret-value")
             .header("Authorization", "Bearer sk-second-secret")
@@ -643,7 +643,7 @@ mod tests {
 
         let rendered = format!(
             "{:?}",
-            Client::from_preset(Preset::OpenAi)
+            Client::from_preset(Preset::OpenAI)
                 .api_key("sk-primary")
                 .http_client(http)
         );
@@ -654,22 +654,22 @@ mod tests {
 
     #[test]
     fn new_stores_no_key_and_api_key_stores_one() {
-        let client = Client::new(Dialect::OpenAiChat, "http://localhost:8080/v1");
+        let client = Client::new(Dialect::OpenAIChat, "http://localhost:8080/v1");
         assert!(client.api_key.is_none());
 
         let client = client.api_key("k");
         assert_eq!(client.api_key.as_deref(), Some("k"));
 
-        let client = Client::new(Dialect::OpenAiChat, LOCAL).api_key(String::from("k"));
+        let client = Client::new(Dialect::OpenAIChat, LOCAL).api_key(String::from("k"));
         assert_eq!(client.api_key.as_deref(), Some("k"));
     }
 
     #[test]
     fn the_default_label_is_the_urls_host_and_port() {
-        let local = Client::new(Dialect::OpenAiChat, "http://localhost:8080/v1");
+        let local = Client::new(Dialect::OpenAIChat, "http://localhost:8080/v1");
         assert_eq!(&*local.config().name, "localhost:8080");
 
-        let remote = Client::new(Dialect::OpenAiChat, "https://api.deepseek.com/v1");
+        let remote = Client::new(Dialect::OpenAIChat, "https://api.deepseek.com/v1");
         assert_eq!(&*remote.config().name, "api.deepseek.com");
 
         assert_eq!(&*remote.label("x").config().name, "x");
@@ -677,11 +677,11 @@ mod tests {
 
     #[test]
     fn new_builds_an_endpoint_freyja_does_not_ship() {
-        let client = Client::new(Dialect::OpenAiChat, "https://gateway.internal/v1")
+        let client = Client::new(Dialect::OpenAIChat, "https://gateway.internal/v1")
             .api_key("key")
             .label("my-gateway");
 
-        assert_eq!(client.config().dialect, Dialect::OpenAiChat);
+        assert_eq!(client.config().dialect, Dialect::OpenAIChat);
         assert_eq!(&*client.config().name, "my-gateway");
         assert_eq!(
             client.config().url(),
@@ -693,7 +693,7 @@ mod tests {
 
     #[test]
     fn from_preset_matches_the_preset_config() {
-        for preset in [Preset::OpenAi, Preset::Gemini, Preset::Anthropic] {
+        for preset in [Preset::OpenAI, Preset::Gemini, Preset::Anthropic] {
             let client = Client::from_preset(preset);
             let expected = preset.config();
             assert_eq!(client.config().dialect, expected.dialect, "{preset:?}");
@@ -711,13 +711,13 @@ mod tests {
 
     #[test]
     fn default_model_reaches_the_config() {
-        let client = Client::new(Dialect::OpenAiChat, LOCAL).default_model("m");
+        let client = Client::new(Dialect::OpenAIChat, LOCAL).default_model("m");
         assert_eq!(client.config().default_model.as_deref(), Some("m"));
     }
 
     #[tokio::test]
     async fn a_preset_client_without_a_key_fails_before_any_network_call() {
-        for preset in [Preset::OpenAi, Preset::Gemini, Preset::Anthropic] {
+        for preset in [Preset::OpenAI, Preset::Gemini, Preset::Anthropic] {
             // Set directly, so the test never touches a real provider variable.
             let mut client = Client::from_preset(preset);
             client.api_key = None;
@@ -736,7 +736,7 @@ mod tests {
     #[test]
     fn a_keyless_new_client_passes_require_key() {
         assert!(
-            Client::new(Dialect::OpenAiChat, LOCAL)
+            Client::new(Dialect::OpenAIChat, LOCAL)
                 .require_key()
                 .is_ok()
         );
@@ -753,19 +753,19 @@ mod tests {
         let config = EndpointConfig::new(Dialect::Anthropic, "test", "https://x.test/v1");
         assert_eq!(config.url(), "https://x.test/v1/messages");
 
-        let trailing = EndpointConfig::new(Dialect::OpenAiResponses, "test", "https://x.test/v1/");
+        let trailing = EndpointConfig::new(Dialect::OpenAI, "test", "https://x.test/v1/");
         assert_eq!(trailing.url(), "https://x.test/v1/responses");
 
         // A query in the base URL keeps its place: the path goes before it.
         let with_query =
-            EndpointConfig::new(Dialect::OpenAiChat, "test", "https://x.test/v1?tenant=acme");
+            EndpointConfig::new(Dialect::OpenAIChat, "test", "https://x.test/v1?tenant=acme");
         assert_eq!(
             with_query.url(),
             "https://x.test/v1/chat/completions?tenant=acme"
         );
 
         // An explicit path replaces the dialect's.
-        let overridden = EndpointConfig::new(Dialect::OpenAiChat, "test", "https://x.test")
+        let overridden = EndpointConfig::new(Dialect::OpenAIChat, "test", "https://x.test")
             .path("/openai/deployments/gpt4/chat/completions");
         assert_eq!(
             overridden.url(),
@@ -847,8 +847,8 @@ mod tests {
     }
 
     const DIALECTS: [Dialect; 4] = [
-        Dialect::OpenAiResponses,
-        Dialect::OpenAiChat,
+        Dialect::OpenAI,
+        Dialect::OpenAIChat,
         Dialect::Gemini,
         Dialect::Anthropic,
     ];
@@ -899,7 +899,7 @@ mod tests {
             serde_json::json!({"generation_config": {"seed": 42}}),
         );
 
-        let openai = EndpointConfig::new(Dialect::OpenAiChat, "OpenAI", "https://x.test/v1");
+        let openai = EndpointConfig::new(Dialect::OpenAIChat, "OpenAI", "https://x.test/v1");
         let wire = openai_chat::OpenAiChatProvider
             .build(&request, &openai)
             .unwrap();
@@ -987,7 +987,7 @@ mod tests {
         );
         assert_eq!(
             refusal(
-                Dialect::OpenAiChat,
+                Dialect::OpenAIChat,
                 &ask().previous_response_id("chatcmpl-1")
             ),
             "server-side conversation continuation"
@@ -1053,7 +1053,7 @@ mod tests {
         // everywhere; probing found Chat Completions takes an image on any role
         // and Gemini takes one on a `model_output` step, which leaves the
         // refusal true only where an assistant turn is a closed content set.
-        for dialect in [Dialect::OpenAiResponses, Dialect::Anthropic] {
+        for dialect in [Dialect::OpenAI, Dialect::Anthropic] {
             assert_eq!(
                 refusal(dialect, &misplaced),
                 "images outside user messages",
@@ -1061,7 +1061,7 @@ mod tests {
             );
         }
 
-        for dialect in [Dialect::OpenAiChat, Dialect::Gemini] {
+        for dialect in [Dialect::OpenAIChat, Dialect::Gemini] {
             assert!(
                 offline(dialect).check(&misplaced).is_ok(),
                 "{dialect:?} carries this",

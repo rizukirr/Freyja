@@ -42,7 +42,7 @@ pub enum Auth {
 /// and newer OpenAI models now reject the old name outright rather than
 /// ignoring it, so this cannot be papered over by sending both.
 ///
-/// Only the [`Dialect::OpenAiChat`] dialect reads this. The other three
+/// Only the [`Dialect::OpenAIChat`] dialect reads this. The other three
 /// name their cap unambiguously: `max_output_tokens` on Responses,
 /// `maxOutputTokens` on Gemini, `max_tokens` on Anthropic.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -149,7 +149,7 @@ pub struct EndpointConfig {
     pub extra_body: serde_json::Map<String, Value>,
     /// Which field carries [`GenerateRequest::max_tokens`] on this endpoint.
     ///
-    /// Read only by the [`Dialect::OpenAiChat`] dialect, and defaulted
+    /// Read only by the [`Dialect::OpenAIChat`] dialect, and defaulted
     /// to [`TokenLimitField::MaxTokens`] because that is what the compatible
     /// ecosystem implements. Point that dialect at OpenAI itself and you want
     /// [`TokenLimitField::MaxCompletionTokens`] instead.
@@ -312,7 +312,7 @@ impl EndpointConfig {
     /// ```
     /// use freyja::{Client, Dialect};
     ///
-    /// let client = Client::new(Dialect::OpenAiChat, "https://gw.test/v1")
+    /// let client = Client::new(Dialect::OpenAIChat, "https://gw.test/v1")
     ///     .header("x-acme-tenant", "engineering")
     ///     .secret_header("x-acme-passport", "live-value");
     ///
@@ -338,7 +338,7 @@ impl EndpointConfig {
     /// ```
     /// use freyja::{Client, Dialect};
     ///
-    /// let client = Client::new(Dialect::OpenAiChat, "https://acme.openai.azure.com")
+    /// let client = Client::new(Dialect::OpenAIChat, "https://acme.openai.azure.com")
     ///     .path("/openai/deployments/gpt4/chat/completions")
     ///     .query("api-version", "2024-02-01");
     /// assert_eq!(
@@ -394,7 +394,7 @@ impl EndpointConfig {
     /// ```
     /// use freyja::{Client, Dialect};
     ///
-    /// let client = Client::new(Dialect::OpenAiChat, "https://gw.test/v1")
+    /// let client = Client::new(Dialect::OpenAIChat, "https://gw.test/v1")
     ///     .header("x-api-key", "live-key")
     ///     .secret_header("X-Acme-Passport", "live-value");
     /// let config = client.config();
@@ -486,14 +486,14 @@ impl EndpointConfig {
 
     /// Chooses which field carries the output token cap.
     ///
-    /// Needed only when pointing [`Dialect::OpenAiChat`] at an endpoint
+    /// Needed only when pointing [`Dialect::OpenAIChat`] at an endpoint
     /// that has moved to `max_completion_tokens`, OpenAI itself being the one
     /// that has:
     ///
     /// ```
     /// use freyja::{Client, Dialect, TokenLimitField};
     ///
-    /// let client = Client::new(Dialect::OpenAiChat, "https://api.openai.com/v1")
+    /// let client = Client::new(Dialect::OpenAIChat, "https://api.openai.com/v1")
     ///     .token_limit_field(TokenLimitField::MaxCompletionTokens);
     /// ```
     pub(crate) fn token_limit_field(mut self, field: TokenLimitField) -> Self {
@@ -516,7 +516,7 @@ impl EndpointConfig {
     /// ```
     /// use freyja::{Client, Dialect};
     ///
-    /// let client = Client::new(Dialect::OpenAiChat, "https://gw.test/v1")
+    /// let client = Client::new(Dialect::OpenAIChat, "https://gw.test/v1")
     ///     .query("tenant", "engineering")
     ///     .secret_query("passport", "pp-live");
     ///
@@ -632,7 +632,7 @@ mod tests {
     use super::*;
 
     fn gateway() -> EndpointConfig {
-        EndpointConfig::new(Dialect::OpenAiChat, "gw", "https://gw.test/v1")
+        EndpointConfig::new(Dialect::OpenAIChat, "gw", "https://gw.test/v1")
             .query("tenant", "engineering")
             .secret_query("passport", "pp-live")
     }
@@ -680,7 +680,7 @@ mod tests {
     fn a_classified_header_is_matched_whatever_its_case() {
         // A header name is case-insensitive, and the set held one spelling, so
         // a caller asking with another got told a credential was not one.
-        let config = EndpointConfig::new(Dialect::OpenAiChat, "gw", "https://gw.test/v1")
+        let config = EndpointConfig::new(Dialect::OpenAIChat, "gw", "https://gw.test/v1")
             .secret_header("X-Acme-Passport", "live-value");
 
         for spelling in ["X-Acme-Passport", "x-acme-passport", "X-ACME-PASSPORT"] {
@@ -700,7 +700,7 @@ mod tests {
         // The opposite rule, and deliberately: a query parameter name is
         // case-sensitive, so `Sig` and `sig` are two parameters and hiding one
         // says nothing about the other.
-        let config = EndpointConfig::new(Dialect::OpenAiChat, "gw", "https://gw.test/v1")
+        let config = EndpointConfig::new(Dialect::OpenAIChat, "gw", "https://gw.test/v1")
             .secret_query("Sig", "live-value");
 
         assert!(config.is_secret_query("Sig"));

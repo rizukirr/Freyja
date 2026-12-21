@@ -29,7 +29,7 @@ fn add(a: i64, b: i64) -> i64 {
 
 #[tokio::main]
 async fn main() -> Result<(), freyja::Error> {
-    let client = Client::from_preset(Preset::OpenAi); // or Anthropic, Gemini
+    let client = Client::from_preset(Preset::OpenAI); // or Anthropic, Gemini
 
     let agent = Agent::new(client)
         .tool(add)
@@ -68,7 +68,7 @@ struct Invoice {
 
 #[tokio::main]
 async fn main() -> Result<(), freyja::Error> {
-    let client = Client::from_preset(Preset::Anthropic); // or OpenAi, Gemini
+    let client = Client::from_preset(Preset::Anthropic); // or OpenAI, Gemini
 
     let agent = Agent::new(client).response_format(ResponseFormat::of::<Invoice>());
     let run = agent.ask("Invoice 42 to Ana Lima comes to $12.50.").await?;

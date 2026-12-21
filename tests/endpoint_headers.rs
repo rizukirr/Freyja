@@ -30,7 +30,7 @@ async fn send_with(config: Client, requests: std::sync::mpsc::Receiver<String>) 
 #[tokio::test]
 async fn auth_replaces_a_caller_supplied_authorization_header() {
     let (base, requests) = serve(&[ok_response()]);
-    let config = Client::new(Dialect::OpenAiChat, base)
+    let config = Client::new(Dialect::OpenAIChat, base)
         .default_model("test-model")
         .header("Authorization", "Bearer gateway-token");
 
@@ -41,7 +41,7 @@ async fn auth_replaces_a_caller_supplied_authorization_header() {
 #[tokio::test]
 async fn auth_replaces_a_caller_supplied_named_key_header() {
     let (base, requests) = serve(&[ok_response()]);
-    let config = Client::new(Dialect::OpenAiChat, base)
+    let config = Client::new(Dialect::OpenAIChat, base)
         .default_model("test-model")
         .auth(Auth::Header("x-api-key"))
         .header("X-Api-Key", "gateway-token");
@@ -64,7 +64,7 @@ async fn an_extra_header_supersedes_a_dialect_required_one() {
 #[tokio::test]
 async fn the_last_header_call_wins() {
     let (base, requests) = serve(&[ok_response()]);
-    let config = Client::new(Dialect::OpenAiChat, base)
+    let config = Client::new(Dialect::OpenAIChat, base)
         .default_model("test-model")
         .header("X-Route", "first")
         .header("x-route", "second");
@@ -76,7 +76,7 @@ async fn the_last_header_call_wins() {
 #[tokio::test]
 async fn a_caller_header_survives_when_no_key_claims_the_name() {
     let (base, requests) = serve(&[ok_response()]);
-    let config = Client::new(Dialect::OpenAiChat, base)
+    let config = Client::new(Dialect::OpenAIChat, base)
         .default_model("test-model")
         .auth(Auth::None)
         .header("Authorization", "Bearer gateway-token");
@@ -91,7 +91,7 @@ async fn a_caller_header_survives_when_no_key_claims_the_name() {
 #[tokio::test]
 async fn the_body_goes_out_as_json_with_one_content_type() {
     let (base, requests) = serve(&[ok_response()]);
-    let config = Client::new(Dialect::OpenAiChat, base).default_model("test-model");
+    let config = Client::new(Dialect::OpenAIChat, base).default_model("test-model");
 
     let sent = send_with(config, requests).await;
     assert_eq!(header_values(&sent, "content-type"), ["application/json"]);
@@ -103,7 +103,7 @@ async fn the_body_goes_out_as_json_with_one_content_type() {
 #[tokio::test]
 async fn an_endpoint_content_type_replaces_the_default() {
     let (base, requests) = serve(&[ok_response()]);
-    let config = Client::new(Dialect::OpenAiChat, base)
+    let config = Client::new(Dialect::OpenAIChat, base)
         .default_model("test-model")
         .header("Content-Type", "application/json; charset=utf-8");
 
@@ -123,7 +123,7 @@ async fn an_error_body_is_kept_only_up_to_its_cap() {
         body.len()
     );
     let (base, _requests) = serve(&[Box::leak(response.into_boxed_str())]);
-    let config = Client::new(Dialect::OpenAiChat, base).default_model("test-model");
+    let config = Client::new(Dialect::OpenAIChat, base).default_model("test-model");
 
     let error = config
         .api_key("sk-test")
@@ -138,7 +138,7 @@ async fn an_error_body_is_kept_only_up_to_its_cap() {
 async fn a_client_without_a_key_sends_no_authorization_header() {
     let (base, requests) = serve(&[ok_response()]);
 
-    Client::new(Dialect::OpenAiChat, base)
+    Client::new(Dialect::OpenAIChat, base)
         .default_model("test-model")
         .generate(&GenerateRequest::new().message(Message::text(Role::User, "Hi")))
         .await

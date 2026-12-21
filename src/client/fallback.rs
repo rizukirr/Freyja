@@ -22,7 +22,7 @@ use crate::{Error, EventStream, GenerateResponse};
 ///
 /// # fn run() -> Result<(), freyja::Error> {
 /// let primary = Client::from_preset(Preset::Anthropic).default_model("claude-sonnet-5-5");
-/// let backup = Client::from_preset(Preset::OpenAi).default_model("gpt-5.4-mini");
+/// let backup = Client::from_preset(Preset::OpenAI).default_model("gpt-5.4-mini");
 /// let model = Fallback::new(
 ///     Retry::new(primary, |wait| tokio::time::sleep(wait)),
 ///     Retry::new(backup, |wait| tokio::time::sleep(wait)),

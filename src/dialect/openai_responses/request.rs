@@ -300,7 +300,7 @@ mod tests {
     use crate::{Message, Preset};
 
     fn config() -> EndpointConfig {
-        Preset::OpenAi.config()
+        Preset::OpenAI.config()
     }
 
     fn audio(role: Role, part: InputContent) -> GenerateRequest {

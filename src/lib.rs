@@ -8,7 +8,7 @@
 //! # async fn run() -> Result<(), freyja::Error> {
 //! use freyja::{Agent, Client, Preset};
 //!
-//! let client = Client::from_preset(Preset::OpenAi);
+//! let client = Client::from_preset(Preset::OpenAI);
 //! let run = Agent::new(client).ask("Hello").await?;
 //!
 //! println!("{}", run.answer);

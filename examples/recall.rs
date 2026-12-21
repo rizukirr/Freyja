@@ -6,7 +6,7 @@ use freyja::{Agent, Client, Index, Preset, Recall};
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let embedder = Client::from_preset(Preset::OpenAi);
+    let embedder = Client::from_preset(Preset::OpenAI);
     let facts = Index::new(embedder, "text-embedding-3-small");
     facts.add(["The user's name is Hi."]).await?;
 

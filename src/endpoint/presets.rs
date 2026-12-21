@@ -32,7 +32,7 @@ use crate::dialect::Dialect;
 #[non_exhaustive]
 pub enum Preset {
     /// OpenAI, via the Responses API.
-    OpenAi,
+    OpenAI,
     /// Google Gemini, via the Interactions API.
     Gemini,
     /// Anthropic Claude, via the Messages API.
@@ -43,7 +43,7 @@ impl Preset {
     /// The conventional environment variable holding this endpoint's API key.
     pub fn api_key_env(self) -> &'static str {
         match self {
-            Self::OpenAi => "OPENAI_API_KEY",
+            Self::OpenAI => "OPENAI_API_KEY",
             Self::Gemini => "GEMINI_API_KEY",
             Self::Anthropic => "ANTHROPIC_API_KEY",
         }
@@ -52,7 +52,7 @@ impl Preset {
     /// The wire format this endpoint speaks.
     pub fn dialect(self) -> Dialect {
         match self {
-            Self::OpenAi => Dialect::OpenAiResponses,
+            Self::OpenAI => Dialect::OpenAI,
             Self::Gemini => Dialect::Gemini,
             Self::Anthropic => Dialect::Anthropic,
         }
@@ -61,12 +61,10 @@ impl Preset {
     /// The full endpoint description.
     pub(crate) fn config(self) -> EndpointConfig {
         match self {
-            Self::OpenAi => EndpointConfig::new(
-                Dialect::OpenAiResponses,
-                "OpenAI",
-                "https://api.openai.com/v1",
-            )
-            .default_model("gpt-5.6-sol"),
+            Self::OpenAI => {
+                EndpointConfig::new(Dialect::OpenAI, "OpenAI", "https://api.openai.com/v1")
+                    .default_model("gpt-5.6-sol")
+            }
             Self::Gemini => EndpointConfig::new(
                 Dialect::Gemini,
                 "Gemini",
@@ -88,7 +86,7 @@ impl Preset {
 mod tests {
     use super::*;
 
-    const ALL: [Preset; 3] = [Preset::OpenAi, Preset::Gemini, Preset::Anthropic];
+    const ALL: [Preset; 3] = [Preset::OpenAI, Preset::Gemini, Preset::Anthropic];
 
     #[test]
     fn every_preset_is_fully_populated() {
@@ -112,7 +110,7 @@ mod tests {
     #[test]
     fn preset_urls_match_the_endpoints_freyja_shipped_with() {
         assert_eq!(
-            Preset::OpenAi.config().url(),
+            Preset::OpenAI.config().url(),
             "https://api.openai.com/v1/responses"
         );
         assert_eq!(

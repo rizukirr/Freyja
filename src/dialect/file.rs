@@ -107,7 +107,7 @@ mod tests {
 
     #[test]
     fn a_data_uri_splits_and_a_link_passes() {
-        let config = Preset::OpenAi.config();
+        let config = Preset::OpenAI.config();
         match source("data:application/pdf;base64,JVBERg==", &config).unwrap() {
             Source::Data { media_type, data } => {
                 assert_eq!((media_type, data), ("application/pdf", "JVBERg=="));

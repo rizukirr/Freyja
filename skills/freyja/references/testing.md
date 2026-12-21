@@ -66,7 +66,7 @@ use freyja::{Agent, Client, Preset};
 
 async fn replayed() -> Result<(), Box<dyn std::error::Error>> {
     let model = Cassette::new("tests/fixtures/hello.jsonl", || {
-        Ok(Client::from_preset(Preset::OpenAi))
+        Ok(Client::from_preset(Preset::OpenAI))
     })?;
     let run = Agent::new(model).ask("hi").await?;
     assert!(!run.answer.is_empty());

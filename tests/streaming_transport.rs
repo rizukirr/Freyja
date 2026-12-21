@@ -18,7 +18,7 @@ async fn streams_text_from_a_live_server() {
          data: {\"choices\":[{\"delta\":{\"content\":\"lo\"}},{\"finish_reason\":\"stop\"}]}\n\n\
          data: [DONE]\n\n"]);
 
-    let config = Client::new(Dialect::OpenAiChat, base)
+    let config = Client::new(Dialect::OpenAIChat, base)
         .label("local")
         .default_model("test-model");
     let client = config.api_key("sk-test");
@@ -64,7 +64,7 @@ async fn surfaces_an_error_status_before_streaming() {
          Connection: close\r\n\r\n\
          {\"error\":{\"message\":\"slow down\"}}"]);
 
-    let config = Client::new(Dialect::OpenAiChat, base)
+    let config = Client::new(Dialect::OpenAIChat, base)
         .label("local")
         .default_model("test-model");
     let client = config.api_key("sk-test");
@@ -205,8 +205,8 @@ async fn a_gemini_error_event_fails_the_send_and_stores_nothing() {
 async fn a_reply_with_no_events_fails_the_send_and_stores_nothing() {
     for dialect in [
         Dialect::Gemini,
-        Dialect::OpenAiChat,
-        Dialect::OpenAiResponses,
+        Dialect::OpenAIChat,
+        Dialect::OpenAI,
         Dialect::Anthropic,
     ] {
         // With and without a blank line after the body, which ends a frame.

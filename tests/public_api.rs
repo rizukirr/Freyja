@@ -13,7 +13,7 @@ fn public_types_are_available_from_flat_and_categorized_paths() {
     let _: Option<Error> = None;
     let _: Option<CategorizedError> = None;
 
-    let dialect = Dialect::OpenAiResponses;
+    let dialect = Dialect::OpenAI;
     let _: CategorizedDialect = dialect;
 
     let client = Client::new(dialect, "https://example.test")
@@ -48,7 +48,7 @@ fn public_types_are_available_from_flat_and_categorized_paths() {
     };
     assert_eq!(named, "key");
 
-    let preset = Preset::OpenAi;
+    let preset = Preset::OpenAI;
     let _: CategorizedPreset = preset;
 
     let request = GenerateRequest::new();

@@ -193,7 +193,7 @@ mod tests {
     use crate::endpoint::Preset;
 
     fn config() -> EndpointConfig {
-        Preset::OpenAi.config()
+        Preset::OpenAI.config()
     }
 
     #[test]

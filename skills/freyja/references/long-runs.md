@@ -34,7 +34,7 @@ use freyja::{Agent, Client, Preset, Error, Fallback, Retry, Summarizer};
 
 fn build() -> Result<Agent, Error> {
     let main = Client::from_preset(Preset::Anthropic);
-    let backup = Client::from_preset(Preset::OpenAi);
+    let backup = Client::from_preset(Preset::OpenAI);
     let summarizer = Summarizer::new(main.clone());
 
     let model = Fallback::new(
