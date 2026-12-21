@@ -232,3 +232,27 @@ A config used only to read fields, such as `config.url()`, is read through `clie
 - [x] Step 3: Rewrite every other match of the verify grep to the new API using the migration table. Pages that explain a setting, such as headers or query keys on the custom endpoints page, keep their explanation and show it as a `Client` method.
 - [x] Step 4: Run this task's verify command.
 - [x] Step 5: Commit in the docs worktree, on its branch `repl-run/client-builder`.
+
+### Task 5: Spell OpenAI in Freyja → verify: `cargo clippy --all-targets --all-features -- -D warnings && cargo test --all-features && (cd skill-check && cargo test) && ! grep -rnE "\bOpenAi(Chat|Responses)?\b" src tests examples skills README.md benches`
+
+**Blocked by:** Task 3
+
+**Files:**
+- Modify: every file under `src`, `tests`, `examples`, `skills` and `benches`, and `README.md`, that the verify grep matches
+- Modify: `CHANGELOG.md`
+
+- [ ] Step 1: Replace the whole words `OpenAi`, `OpenAiChat` and `OpenAiResponses` with `OpenAI`, `OpenAIChat` and `OpenAIResponses` in those files, for example with `grep -rlE '\bOpenAi(Chat|Responses)?\b' src tests examples skills README.md benches | xargs sed -i -E 's/\bOpenAi(Chat|Responses)?\b/OpenAI\1/g'`. This also renames the crate-internal `Family::OpenAi`, which keeps the code consistent. Longer identifiers such as `OpenAiChatProvider` are not whole-word matches and stay.
+- [ ] Step 2: In `CHANGELOG.md`, apply the same replacement only inside the `## Unreleased` section, and add a line there that the three names now spell `OpenAI` with a capital I, with the old and new name of each. Leave older release sections unchanged.
+- [ ] Step 3: Run `cargo fmt`, then this task's verify command.
+- [ ] Step 4: Commit.
+
+### Task 6: Spell OpenAI on the docs site → verify: `cd /home/rizukirr/Projects/freyja-web/.vibe-worktrees/client-builder && ! grep -rnE "\bOpenAi(Chat|Responses)?\b" docs src static/llms.txt && npm run build && npm test`
+
+**Blocked by:** Task 4
+
+**Files:**
+- Modify: every file under `docs`, `src` and `static/llms.txt` in `/home/rizukirr/Projects/freyja-web/.vibe-worktrees/client-builder` that the verify grep matches
+
+- [ ] Step 1: Apply the same whole-word replacement as Task 5 Step 1 to those files.
+- [ ] Step 2: Run this task's verify command.
+- [ ] Step 3: Commit in the docs worktree.
