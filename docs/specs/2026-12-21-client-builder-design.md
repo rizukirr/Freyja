@@ -31,7 +31,7 @@ Client::from_env(...)
 9. Everything builds and passes. Criterion: `cargo clippy --all-targets --all-features -- -D warnings`, `cargo test --all-features`, every example builds, and `skill-check` passes, all exit 0.
 10. The skill, the README, the examples and the CHANGELOG use only the new API. The CHANGELOG has an `Unreleased` entry with a table from each old call to its new form. Criterion: `grep -rnE "EndpointPreset|EndpointConfig::new|Client::custom|Client::from_env|without_key|with_http_client" README.md skills examples` finds nothing.
 11. The docs site uses only the new API. Criterion: the same grep over `freyja-web/docs`, `freyja-web/src` and `freyja-web/static/llms.txt` finds nothing, and `npm run build` and `npm test` there exit 0.
-12. `OpenAI` is spelled with a capital I in every public name: `Preset::OpenAI`, `Dialect::OpenAIChat`, and `Dialect::OpenAI` for the Responses API, which was `Dialect::OpenAiResponses`. Criterion: `grep -rnE "\bOpenAi(Chat|Responses)?\b"` over `src`, `tests`, `examples`, `skills`, `README.md`, the CHANGELOG's Unreleased section, and the docs site's `docs`, `src` and `static/llms.txt` finds nothing, and the goal 9 and 11 checks still pass.
+12. `OpenAI` is spelled with a capital I in every public name: `Preset::OpenAI`, `Dialect::OpenAIChat`, and `Dialect::OpenAI` for the Responses API, which was `Dialect::OpenAiResponses`. Criterion: `grep -rnE "\bOpenAi(Chat|Responses)?\b"` over `src`, `tests`, `examples`, `skills`, `README.md`, the CHANGELOG's Unreleased section (apart from its line naming each old and new name), and the docs site's `docs`, `src` and `static/llms.txt` finds nothing, and the goal 9 and 11 checks still pass.
 
 ## Non-goals
 
