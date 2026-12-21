@@ -30,9 +30,9 @@ use serde::Serialize;
 #[non_exhaustive]
 pub enum Dialect {
     /// OpenAI's Responses API.
-    OpenAiResponses,
+    OpenAI,
     /// OpenAI's Chat Completions API.
-    OpenAiChat,
+    OpenAIChat,
     /// Google's Gemini Interactions API.
     Gemini,
     /// Anthropic's Messages API.
@@ -43,8 +43,8 @@ impl Dialect {
     /// The path appended to an endpoint base URL.
     pub fn path(self) -> &'static str {
         match self {
-            Self::OpenAiResponses => "/responses",
-            Self::OpenAiChat => "/chat/completions",
+            Self::OpenAI => "/responses",
+            Self::OpenAIChat => "/chat/completions",
             Self::Gemini => "/interactions",
             Self::Anthropic => "/messages",
         }
@@ -53,7 +53,7 @@ impl Dialect {
     /// The conventional authentication method for this dialect.
     pub fn default_auth(self) -> Auth {
         match self {
-            Self::OpenAiResponses | Self::OpenAiChat => Auth::Bearer,
+            Self::OpenAI | Self::OpenAIChat => Auth::Bearer,
             Self::Gemini => Auth::Header("x-goog-api-key"),
             Self::Anthropic => Auth::Header("x-api-key"),
         }
@@ -62,7 +62,7 @@ impl Dialect {
     /// Headers required by the dialect regardless of endpoint.
     pub fn required_headers(self) -> &'static [(&'static str, &'static str)] {
         match self {
-            Self::OpenAiResponses | Self::OpenAiChat => &[],
+            Self::OpenAI | Self::OpenAIChat => &[],
             Self::Gemini => &[("Api-Revision", "2026-05-20")],
             Self::Anthropic => &[("anthropic-version", "2023-06-01")],
         }
@@ -76,7 +76,7 @@ impl Dialect {
     pub fn stream_query(self) -> Option<(&'static str, &'static str)> {
         match self {
             Self::Gemini => Some(("alt", "sse")),
-            Self::OpenAiResponses | Self::OpenAiChat | Self::Anthropic => None,
+            Self::OpenAI | Self::OpenAIChat | Self::Anthropic => None,
         }
     }
 }
@@ -99,11 +99,11 @@ pub(crate) trait WireDialect: Send + Sync {
 macro_rules! with_dialect {
     ($dialect:expr, |$provider:ident| $body:expr) => {
         match $dialect {
-            $crate::dialect::Dialect::OpenAiResponses => {
+            $crate::dialect::Dialect::OpenAI => {
                 let $provider = $crate::dialect::openai_responses::OpenAiResponsesProvider;
                 $body
             }
-            $crate::dialect::Dialect::OpenAiChat => {
+            $crate::dialect::Dialect::OpenAIChat => {
                 let $provider = $crate::dialect::openai_chat::OpenAiChatProvider;
                 $body
             }
@@ -123,8 +123,8 @@ pub(crate) use with_dialect;
 
 pub(crate) fn decoder_for(dialect: Dialect) -> Box<dyn crate::stream::StreamDecoder> {
     match dialect {
-        Dialect::OpenAiResponses => Box::new(openai_responses::Decoder),
-        Dialect::OpenAiChat => Box::new(openai_chat::Decoder),
+        Dialect::OpenAI => Box::new(openai_responses::Decoder),
+        Dialect::OpenAIChat => Box::new(openai_chat::Decoder),
         Dialect::Gemini => Box::new(gemini::Decoder::default()),
         Dialect::Anthropic => Box::new(anthropic::Decoder::default()),
     }

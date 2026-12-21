@@ -1,7 +1,7 @@
 //! Embeddings over the wire: where the request goes, what it carries, and what
 //! comes back.
 
-use freyja::{Client, Dialect, EmbedRequest, EndpointConfig, Error, cosine_similarity};
+use freyja::{Client, Dialect, EmbedRequest, Error, cosine_similarity};
 
 mod common;
 use common::serve;
@@ -21,10 +21,11 @@ async fn openai_posts_to_embeddings_under_the_base_with_the_key() {
     let (base, requests) = serve(&[ok(
         r#"{"data":[{"index":0,"embedding":[1.0,0.0]},{"index":1,"embedding":[0.9,0.1]}],"usage":{"prompt_tokens":6,"total_tokens":6}}"#,
     )]);
-    let config = EndpointConfig::new(Dialect::OpenAiResponses, "local", base)
+    let config = Client::new(Dialect::OpenAI, base)
         .path("/custom/responses")
         .query("api-version", "1");
-    let embeddings = Client::new(config, "sk-test")
+    let embeddings = config
+        .api_key("sk-test")
         .embed(&EmbedRequest::new("text-embedding-3-small", ["a", "b"]))
         .await
         .unwrap();
@@ -48,8 +49,9 @@ async fn openai_posts_to_embeddings_under_the_base_with_the_key() {
 #[tokio::test]
 async fn gemini_posts_to_batch_embed_contents() {
     let (base, requests) = serve(&[ok(r#"{"embeddings":[{"values":[0.1,0.2]}]}"#)]);
-    let config = EndpointConfig::new(Dialect::Gemini, "local", format!("{base}/v1beta"));
-    let embeddings = Client::new(config, "g-key")
+    let config = Client::new(Dialect::Gemini, format!("{base}/v1beta"));
+    let embeddings = config
+        .api_key("g-key")
         .embed(&EmbedRequest::new("gemini-embedding-001", ["a"]))
         .await
         .unwrap();
@@ -69,8 +71,9 @@ async fn gemini_posts_to_batch_embed_contents() {
 #[tokio::test]
 async fn anthropic_refuses_without_a_request() {
     let (base, requests) = serve(&[]);
-    let config = EndpointConfig::new(Dialect::Anthropic, "local", base);
-    let error = Client::new(config, "key")
+    let config = Client::new(Dialect::Anthropic, base);
+    let error = config
+        .api_key("key")
         .embed(&EmbedRequest::new("m", ["a"]))
         .await
         .unwrap_err();
@@ -96,8 +99,9 @@ async fn an_error_status_is_a_typed_error() {
         .into_boxed_str(),
     );
     let (base, _requests) = serve(&[response]);
-    let config = EndpointConfig::new(Dialect::OpenAiChat, "local", base);
-    let error = Client::new(config, "key")
+    let config = Client::new(Dialect::OpenAIChat, base);
+    let error = config
+        .api_key("key")
         .embed(&EmbedRequest::new("nope", ["a"]))
         .await
         .unwrap_err();

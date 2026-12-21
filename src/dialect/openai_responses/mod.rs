@@ -1,4 +1,4 @@
-//! OpenAI backend. Transport lives in [`crate::Client`]; this
+//! OpenAI Responses backend. Transport lives in [`crate::Client`]; this
 //! module owns only the wire format.
 
 mod request;

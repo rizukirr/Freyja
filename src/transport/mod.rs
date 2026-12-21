@@ -41,7 +41,7 @@ fn same_origin(a: &reqwest::Url, b: &reqwest::Url) -> bool {
 /// which is a worse thing to debug than a redirect that says it was refused.
 ///
 /// A caller who supplies their own client through
-/// [`crate::Client::with_http_client`] gets `reqwest`'s default policy back,
+/// [`crate::Client::http_client`] gets `reqwest`'s default policy back,
 /// which is documented beside that constructor.
 fn same_origin_redirects() -> reqwest::redirect::Policy {
     reqwest::redirect::Policy::custom(|attempt| {
@@ -566,7 +566,7 @@ mod tests {
             (Auth::Header("x-goog-api-key"), "x-goog-api-key"),
         ] {
             let config =
-                EndpointConfig::new(Dialect::OpenAiChat, "test", "https://x.test").auth(auth);
+                EndpointConfig::new(Dialect::OpenAIChat, "test", "https://x.test").auth(auth);
             let request = apply_headers(
                 default_http().post("https://x.test"),
                 &config,
@@ -591,7 +591,7 @@ mod tests {
         // A second credential goes out through `header`, which never marked
         // anything, so classifying it changed what Freyja printed and not what
         // it sent.
-        let config = EndpointConfig::new(Dialect::OpenAiChat, "test", "https://x.test")
+        let config = EndpointConfig::new(Dialect::OpenAIChat, "test", "https://x.test")
             .secret_header("x-acme-passport", "pp-live");
         let request = apply_headers(default_http().post("https://x.test"), &config, None)
             .build()
@@ -616,7 +616,7 @@ mod tests {
     fn a_caller_header_is_not_marked_sensitive() {
         // The negative case, so the assertion above cannot pass by every
         // header being sensitive.
-        let config = EndpointConfig::new(Dialect::OpenAiChat, "test", "https://x.test")
+        let config = EndpointConfig::new(Dialect::OpenAIChat, "test", "https://x.test")
             .header("X-Route", "eu");
         let request = apply_headers(default_http().post("https://x.test"), &config, None)
             .build()
@@ -670,7 +670,7 @@ mod tests {
     #[test]
     fn the_direct_body_matches_the_merged_one_when_nothing_merges() {
         // The shortcut is only sound if skipping the `Value` changes nothing.
-        let config = EndpointConfig::new(Dialect::OpenAiChat, "test", "https://x.test");
+        let config = EndpointConfig::new(Dialect::OpenAIChat, "test", "https://x.test");
         let request = GenerateRequest::new()
             .model("m")
             .message(crate::Message::text(crate::Role::User, "Hi"));
@@ -745,8 +745,8 @@ mod tests {
                 .message(Message::text(Role::Assistant, "x".repeat(500)));
         }
         for dialect in [
-            Dialect::OpenAiChat,
-            Dialect::OpenAiResponses,
+            Dialect::OpenAIChat,
+            Dialect::OpenAI,
             Dialect::Anthropic,
             Dialect::Gemini,
         ] {

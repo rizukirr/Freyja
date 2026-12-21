@@ -30,11 +30,11 @@ In a chat app, print an `Err` from `send` or `resume` and keep the loop going. D
 ## Retries, a backup model and limits
 
 ```rust,no_run
-use freyja::{Agent, Client, EndpointPreset, Error, Fallback, Retry, Summarizer};
+use freyja::{Agent, Client, Preset, Error, Fallback, Retry, Summarizer};
 
 fn build() -> Result<Agent, Error> {
-    let main = Client::from_env(EndpointPreset::Anthropic)?;
-    let backup = Client::from_env(EndpointPreset::OpenAi)?;
+    let main = Client::from_preset(Preset::Anthropic);
+    let backup = Client::from_preset(Preset::OpenAI);
     let summarizer = Summarizer::new(main.clone());
 
     let model = Fallback::new(

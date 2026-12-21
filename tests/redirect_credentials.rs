@@ -10,7 +10,7 @@
 //! property is about what one host receives after another host redirects, and
 //! that is three lines of HTTP.
 
-use freyja::{Client, Dialect, EndpointConfig, GenerateRequest, Message, Role};
+use freyja::{Client, Dialect, GenerateRequest, Message, Role};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -96,10 +96,9 @@ fn serve(
 }
 
 fn anthropic_client(base: &str, key: &str) -> Client {
-    Client::new(
-        EndpointConfig::new(Dialect::Anthropic, "gw", format!("{base}/v1")).default_model("m"),
-        key,
-    )
+    Client::new(Dialect::Anthropic, format!("{base}/v1"))
+        .default_model("m")
+        .api_key(key)
 }
 
 fn request() -> GenerateRequest {

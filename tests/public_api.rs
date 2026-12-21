@@ -1,13 +1,11 @@
 //! Compile-time checks for the supported public import paths.
 
 use freyja::dialect::Dialect as CategorizedDialect;
-use freyja::endpoint::{
-    EndpointConfig as CategorizedEndpointConfig, EndpointPreset as CategorizedEndpointPreset,
-};
+use freyja::endpoint::{EndpointConfig as CategorizedEndpointConfig, Preset as CategorizedPreset};
 use freyja::error::Error as CategorizedError;
 use freyja::model::GenerateRequest as CategorizedGenerateRequest;
 use freyja::stream::StreamEvent;
-use freyja::{Client, Dialect, EndpointConfig, EndpointPreset, Error, GenerateRequest};
+use freyja::{Client, Dialect, EndpointConfig, Error, GenerateRequest, Preset};
 
 #[test]
 fn public_types_are_available_from_flat_and_categorized_paths() {
@@ -15,20 +13,21 @@ fn public_types_are_available_from_flat_and_categorized_paths() {
     let _: Option<Error> = None;
     let _: Option<CategorizedError> = None;
 
-    let dialect = Dialect::OpenAiResponses;
+    let dialect = Dialect::OpenAI;
     let _: CategorizedDialect = dialect;
 
-    let config = EndpointConfig::new(dialect, "test", "https://example.test")
+    let client = Client::new(dialect, "https://example.test")
         .path("/custom")
         .query("api-version", "2024-02-01")
         .secret_query("sig", "signature")
         .secret_header("x-acme-passport", "passport");
+    let config: &EndpointConfig = client.config();
     let _: usize = config.secret_headers.len();
     let _: usize = config.secret_query.len();
     // Each set is one source among several, so both predicates are public too.
     let _: bool = config.is_secret_header("x-acme-passport");
     let _: bool = config.is_secret_query("sig");
-    let _: CategorizedEndpointConfig = config;
+    let _: &CategorizedEndpointConfig = config;
 
     let _: Option<(&'static str, &'static str)> = Dialect::Gemini.stream_query();
 
@@ -49,8 +48,8 @@ fn public_types_are_available_from_flat_and_categorized_paths() {
     };
     assert_eq!(named, "key");
 
-    let preset = EndpointPreset::OpenAi;
-    let _: CategorizedEndpointPreset = preset;
+    let preset = Preset::OpenAI;
+    let _: CategorizedPreset = preset;
 
     let request = GenerateRequest::new();
     let _: CategorizedGenerateRequest = request;

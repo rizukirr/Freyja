@@ -4,7 +4,7 @@
 //! exercises the HTTP path. These use a real socket so that request building,
 //! headers, auth, the status check, and the byte pump are all covered.
 
-use freyja::{Client, Dialect, EndpointConfig, GenerateRequest, Message, Role, StreamEvent};
+use freyja::{Client, Dialect, GenerateRequest, Message, Role, StreamEvent};
 
 mod common;
 use common::serve;
@@ -18,9 +18,10 @@ async fn streams_text_from_a_live_server() {
          data: {\"choices\":[{\"delta\":{\"content\":\"lo\"}},{\"finish_reason\":\"stop\"}]}\n\n\
          data: [DONE]\n\n"]);
 
-    let config =
-        EndpointConfig::new(Dialect::OpenAiChat, "local", base).default_model("test-model");
-    let client = Client::new(config, "sk-test");
+    let config = Client::new(Dialect::OpenAIChat, base)
+        .label("local")
+        .default_model("test-model");
+    let client = config.api_key("sk-test");
 
     let mut stream = client
         .stream(&GenerateRequest::new().message(Message::text(Role::User, "Hi")))
@@ -63,9 +64,10 @@ async fn surfaces_an_error_status_before_streaming() {
          Connection: close\r\n\r\n\
          {\"error\":{\"message\":\"slow down\"}}"]);
 
-    let config =
-        EndpointConfig::new(Dialect::OpenAiChat, "local", base).default_model("test-model");
-    let client = Client::new(config, "sk-test");
+    let config = Client::new(Dialect::OpenAIChat, base)
+        .label("local")
+        .default_model("test-model");
+    let client = config.api_key("sk-test");
 
     // `EventStream` is not `Debug`, so `expect_err` is unavailable here.
     let error = match client
@@ -106,8 +108,10 @@ async fn gemini_requests_sse_by_query_parameter() {
          Connection: close\r\n\r\n\
          data: {\"interaction\":{\"id\":\"v1_1\",\"model\":\"gemini-test\",\"status\":\"completed\"},\"event_type\":\"interaction.completed\"}\n\n"]);
 
-    let config = EndpointConfig::new(Dialect::Gemini, "local", base).default_model("test-model");
-    let client = Client::new(config, "key");
+    let config = Client::new(Dialect::Gemini, base)
+        .label("local")
+        .default_model("test-model");
+    let client = config.api_key("key");
 
     let mut stream = client
         .stream(&GenerateRequest::new().message(Message::text(Role::User, "Hi")))
@@ -140,8 +144,10 @@ async fn generate_does_not_request_sse() {
          Connection: close\r\n\r\n\
          {\"id\":\"int_1\",\"model\":\"gemini-test\",\"status\":\"completed\",\"steps\":[]}"]);
 
-    let config = EndpointConfig::new(Dialect::Gemini, "local", base).default_model("test-model");
-    let client = Client::new(config, "key");
+    let config = Client::new(Dialect::Gemini, base)
+        .label("local")
+        .default_model("test-model");
+    let client = config.api_key("key");
 
     let _ = client
         .generate(&GenerateRequest::new().message(Message::text(Role::User, "Hi")))
@@ -162,9 +168,11 @@ async fn generate_does_not_request_sse() {
 /// returns the error with how many messages were stored.
 async fn failed_send(dialect: Dialect, response: &'static str) -> (freyja::Error, usize) {
     let (base, _request) = serve(&[response]);
-    let config = EndpointConfig::new(dialect, "local", base).default_model("test-model");
+    let config = Client::new(dialect, base)
+        .label("local")
+        .default_model("test-model");
     let mut chat =
-        freyja::Agent::new(Client::new(config, "key")).conversation(freyja::InMemoryStorage::new());
+        freyja::Agent::new(config.api_key("key")).conversation(freyja::InMemoryStorage::new());
     let error = chat
         .send("Hi")
         .stream(|_| {})
@@ -197,8 +205,8 @@ async fn a_gemini_error_event_fails_the_send_and_stores_nothing() {
 async fn a_reply_with_no_events_fails_the_send_and_stores_nothing() {
     for dialect in [
         Dialect::Gemini,
-        Dialect::OpenAiChat,
-        Dialect::OpenAiResponses,
+        Dialect::OpenAIChat,
+        Dialect::OpenAI,
         Dialect::Anthropic,
     ] {
         // With and without a blank line after the body, which ends a frame.

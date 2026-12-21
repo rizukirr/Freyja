@@ -5,11 +5,11 @@
 `Index` embeds texts and searches them. `into_tool` gives the search to an agent. Split long documents into paragraphs first, for example with the `text-splitter` crate, because Freyja has no splitter.
 
 ```rust,no_run
-use freyja::{Agent, Client, EndpointPreset, Error, Index};
+use freyja::{Agent, Client, Preset, Error, Index};
 
 async fn docs_agent() -> Result<Agent, Error> {
     // Anthropic has no embeddings, so embed with OpenAI or Gemini.
-    let embedder = Client::from_env(EndpointPreset::OpenAi)?;
+    let embedder = Client::from_preset(Preset::OpenAI);
     let index = Index::new(embedder, "text-embedding-3-small");
     index
         .add([
@@ -18,7 +18,7 @@ async fn docs_agent() -> Result<Agent, Error> {
         ])
         .await?;
 
-    Ok(Agent::new(Client::from_env(EndpointPreset::Anthropic)?)
+    Ok(Agent::new(Client::from_preset(Preset::Anthropic))
         .system("Answer only from the help articles. Search them before answering.")
         // 3 results for each search. `hybrid` matches words as well as meaning.
         .tool(index.into_tool("search_help", "Searches the help articles", 3).hybrid()))

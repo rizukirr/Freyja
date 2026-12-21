@@ -127,7 +127,7 @@ pub enum Error {
     },
     /// The request was malformed before it left the process.
     InvalidRequest { endpoint: Arc<str>, message: String },
-    /// [`crate::Client::from_env`] found no API key: the variable the
+    /// [`crate::Client::from_preset`] found no API key: the variable the
     /// endpoint names is unset or empty, or the endpoint names none.
     MissingApiKey {
         endpoint: Arc<str>,

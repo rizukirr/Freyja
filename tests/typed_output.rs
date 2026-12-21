@@ -4,7 +4,7 @@
 //! method is what it does with a whole response: the text, and the status that
 //! says whether the text is finished.
 
-use freyja::{Client, Dialect, EndpointConfig, Error, GenerateRequest, Message, Role};
+use freyja::{Client, Dialect, Error, GenerateRequest, Message, Role};
 use serde::Deserialize;
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
@@ -62,10 +62,10 @@ fn serve_once(content: &str, finish_reason: &str) -> String {
 }
 
 fn client(base: String) -> Client {
-    Client::new(
-        EndpointConfig::new(Dialect::OpenAiChat, "local", base).default_model("test-model"),
-        "sk-test",
-    )
+    Client::new(Dialect::OpenAIChat, base)
+        .label("local")
+        .default_model("test-model")
+        .api_key("sk-test")
 }
 
 fn ask() -> GenerateRequest {

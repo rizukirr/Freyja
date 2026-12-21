@@ -3,8 +3,8 @@
 mod common;
 use common::serve;
 use freyja::{
-    Client, Dialect, EndpointConfig, InputContent, JsonlStorage, Memory, Message, Role, State,
-    Storage, Summarizer, Window,
+    Client, Dialect, InputContent, JsonlStorage, Memory, Message, Role, State, Storage, Summarizer,
+    Window,
 };
 use std::io::Write;
 use std::path::PathBuf;
@@ -30,9 +30,8 @@ fn reply(content: &str) -> &'static str {
 }
 
 fn summarizer_for(base: String) -> Summarizer {
-    let config =
-        EndpointConfig::new(Dialect::OpenAiChat, "local", base).default_model("test-model");
-    Summarizer::new(Client::new(config, "sk-test"))
+    let config = Client::new(Dialect::OpenAIChat, base).default_model("test-model");
+    Summarizer::new(config.api_key("sk-test"))
 }
 
 #[tokio::test]

@@ -5,8 +5,8 @@
 mod common;
 use common::{ok_response, serve};
 use freyja::{
-    Agent, Client, Dialect, EndpointConfig, HeuristicCounter, InMemoryStorage, InputContent,
-    Message, Role, Storage, StorageFuture, TokenCounter, Window, tool, window_by_groups,
+    Agent, Client, Dialect, HeuristicCounter, InMemoryStorage, InputContent, Message, Role,
+    Storage, StorageFuture, TokenCounter, Window, tool, window_by_groups,
 };
 
 #[tool(description = "adds two numbers together")]
@@ -133,9 +133,8 @@ impl Storage for Shared {
 }
 
 fn agent_for(base: String) -> Agent {
-    let config =
-        EndpointConfig::new(Dialect::OpenAiChat, "local", base).default_model("test-model");
-    Agent::new(Client::new(config, "sk-test"))
+    let config = Client::new(Dialect::OpenAIChat, base).default_model("test-model");
+    Agent::new(config.api_key("sk-test"))
 }
 
 #[tokio::test]
@@ -485,9 +484,8 @@ async fn clearing_twice_succeeds_on_in_memory_storage() {
 #[tokio::test]
 async fn configuration_survives_a_clear() {
     let (base, requests) = serve(&[ok_response(), ok_response()]);
-    let config =
-        EndpointConfig::new(Dialect::OpenAiChat, "local", base).default_model("test-model");
-    let agent = Agent::new(Client::new(config, "sk-test"))
+    let config = Client::new(Dialect::OpenAIChat, base).default_model("test-model");
+    let agent = Agent::new(config.api_key("sk-test"))
         .system("be terse")
         .tool(add);
     let mut chat = agent.conversation(InMemoryStorage::new());
@@ -614,10 +612,11 @@ async fn a_backend_can_trim_with_the_published_rule() {
     // The whole point of publishing it: a backend outside the crate applies
     // the same rule InMemoryStorage does, without reimplementing it.
     let (base, requests) = serve(&[ok_response()]);
-    let agent = Agent::new(Client::new(
-        EndpointConfig::new(Dialect::OpenAiChat, "local", base).default_model("m"),
-        "sk-test",
-    ));
+    let agent = Agent::new(
+        Client::new(Dialect::OpenAIChat, base)
+            .default_model("m")
+            .api_key("sk-test"),
+    );
 
     let storage = Windowed {
         keep: 1,

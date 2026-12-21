@@ -18,11 +18,11 @@ use crate::{Error, EventStream, GenerateResponse};
 /// give each client its own:
 ///
 /// ```no_run
-/// use freyja::{Agent, Client, EndpointPreset, Fallback, Retry};
+/// use freyja::{Agent, Client, Preset, Fallback, Retry};
 ///
 /// # fn run() -> Result<(), freyja::Error> {
-/// let primary = Client::from_env(EndpointPreset::Anthropic.config().default_model("claude-sonnet-5-5"))?;
-/// let backup = Client::from_env(EndpointPreset::OpenAi.config().default_model("gpt-5.4-mini"))?;
+/// let primary = Client::from_preset(Preset::Anthropic).default_model("claude-sonnet-5-5");
+/// let backup = Client::from_preset(Preset::OpenAI).default_model("gpt-5.4-mini");
 /// let model = Fallback::new(
 ///     Retry::new(primary, |wait| tokio::time::sleep(wait)),
 ///     Retry::new(backup, |wait| tokio::time::sleep(wait)),

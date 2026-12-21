@@ -9,9 +9,7 @@
 
 mod common;
 use common::{ok_response, serve};
-use freyja::{
-    Agent, Client, Dialect, EndpointConfig, InputContent, Message, Role, Storage, StorageFuture,
-};
+use freyja::{Agent, Client, Dialect, InputContent, Message, Role, Storage, StorageFuture};
 
 /// Keeps only the last `keep` messages, oldest first, with no idea that a
 /// tool call and its result belong together. This is what a backend outside
@@ -68,13 +66,12 @@ fn transcript_with_a_call_the_window_will_split_from_its_result() -> Vec<Message
 #[tokio::test]
 async fn a_naive_backend_cutting_between_a_call_and_its_result_still_sends_a_valid_request() {
     let (base, requests) = serve(&[ok_response()]);
-    let config =
-        EndpointConfig::new(Dialect::OpenAiChat, "local", base).default_model("test-model");
+    let config = Client::new(Dialect::OpenAIChat, base).default_model("test-model");
     let storage = Naive {
         messages: transcript_with_a_call_the_window_will_split_from_its_result(),
         keep: 2,
     };
-    let agent = Agent::new(Client::new(config, "sk-test"));
+    let agent = Agent::new(config.api_key("sk-test"));
 
     agent
         .conversation(storage)

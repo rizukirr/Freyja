@@ -20,7 +20,7 @@ pub(crate) fn build(
         });
     }
     match config.dialect {
-        Dialect::OpenAiResponses | Dialect::OpenAiChat => {
+        Dialect::OpenAI | Dialect::OpenAIChat => {
             let mut body = json!({
                 "model": request.model,
                 "input": request.inputs,
@@ -138,17 +138,13 @@ mod tests {
     #[test]
     fn openai_body_lists_inputs_and_optional_dimensions() {
         let request = EmbedRequest::new("text-embedding-3-small", ["a", "b"]).dimensions(256);
-        let (path, body) = build(&request, &config(Dialect::OpenAiChat)).unwrap();
+        let (path, body) = build(&request, &config(Dialect::OpenAIChat)).unwrap();
         assert_eq!(path, "/embeddings");
         assert_eq!(
             body,
             json!({"model": "text-embedding-3-small", "input": ["a", "b"], "encoding_format": "float", "dimensions": 256})
         );
-        let (_, body) = build(
-            &EmbedRequest::new("m", ["a"]),
-            &config(Dialect::OpenAiResponses),
-        )
-        .unwrap();
+        let (_, body) = build(&EmbedRequest::new("m", ["a"]), &config(Dialect::OpenAI)).unwrap();
         assert!(body.get("dimensions").is_none());
     }
 
@@ -180,7 +176,7 @@ mod tests {
     fn no_inputs_is_refused() {
         let error = build(
             &EmbedRequest::new("m", Vec::<String>::new()),
-            &config(Dialect::OpenAiChat),
+            &config(Dialect::OpenAIChat),
         )
         .unwrap_err();
         assert!(matches!(error, Error::InvalidRequest { .. }));
@@ -189,7 +185,7 @@ mod tests {
     #[test]
     fn openai_vectors_come_back_in_input_order_with_usage() {
         let body = r#"{"object":"list","data":[{"object":"embedding","index":1,"embedding":[0.0,1.0]},{"object":"embedding","index":0,"embedding":[1.0,0.0]}],"model":"m","usage":{"prompt_tokens":4,"total_tokens":4}}"#;
-        let embeddings = parse(body, &config(Dialect::OpenAiChat), 2).unwrap();
+        let embeddings = parse(body, &config(Dialect::OpenAIChat), 2).unwrap();
         assert_eq!(embeddings.vectors, vec![vec![1.0, 0.0], vec![0.0, 1.0]]);
         assert_eq!(embeddings.usage, Some(Usage::new(4, 0)));
     }

@@ -360,7 +360,7 @@ mod tests {
     /// speaking it are third party, so the test builds the config the same way
     /// a caller would.
     fn config() -> EndpointConfig {
-        EndpointConfig::new(Dialect::OpenAiChat, "test-endpoint", "https://api.test/v1")
+        EndpointConfig::new(Dialect::OpenAIChat, "test-endpoint", "https://api.test/v1")
             .default_model("test-model")
     }
 
@@ -445,7 +445,7 @@ mod tests {
     #[test]
     fn the_token_cap_defaults_to_the_field_the_ecosystem_implements() {
         // This dialect is reached only through an explicit EndpointConfig --
-        // EndpointPreset::OpenAi is the Responses dialect -- so the default
+        // Preset::OpenAI is the Responses dialect -- so the default
         // serves the compatible vendors it exists for.
         let request = GenerateRequest::new()
             .message(Message::text(Role::User, "Hi"))

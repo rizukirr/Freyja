@@ -8,20 +8,17 @@
 //! than locally with a clear message.
 //!
 //! Every other endpoint is reachable, and no less supported for being absent.
-//! Most copy one of these three wire formats, so they need a [`EndpointConfig`]
+//! Most copy one of these three wire formats, so they need [`Client::new`](crate::Client::new)
 //! and nothing more. See the compatible-endpoint list in
 //! <https://rizukirr.github.io/freyja-web/docs/providers/custom>.
 //!
 //! ```
-//! use freyja::{EndpointConfig, Dialect};
+//! use freyja::{Client, Dialect};
 //!
 //! // Any endpoint offering a drop-in Claude API.
-//! let config = EndpointConfig::new(
-//!         Dialect::Anthropic,
-//!         "my-gateway",
-//!         "https://gateway.internal/anthropic/v1",
-//!     )
-//!     .api_key_env("GATEWAY_API_KEY")
+//! let client = Client::new(Dialect::Anthropic, "https://gateway.internal/anthropic/v1")
+//!     .api_key("key from any source")
+//!     .label("my-gateway")
 //!     .default_model("claude-opus-5");
 //! ```
 
@@ -30,24 +27,23 @@ use crate::dialect::Dialect;
 
 /// A known endpoint.
 ///
-/// Converts into a [`EndpointConfig`], so anywhere a config is accepted a
-/// `EndpointPreset` is too.
+/// Pass one to [`Client::from_preset`](crate::Client::from_preset).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
-pub enum EndpointPreset {
+pub enum Preset {
     /// OpenAI, via the Responses API.
-    OpenAi,
+    OpenAI,
     /// Google Gemini, via the Interactions API.
     Gemini,
     /// Anthropic Claude, via the Messages API.
     Anthropic,
 }
 
-impl EndpointPreset {
+impl Preset {
     /// The conventional environment variable holding this endpoint's API key.
     pub fn api_key_env(self) -> &'static str {
         match self {
-            Self::OpenAi => "OPENAI_API_KEY",
+            Self::OpenAI => "OPENAI_API_KEY",
             Self::Gemini => "GEMINI_API_KEY",
             Self::Anthropic => "ANTHROPIC_API_KEY",
         }
@@ -56,21 +52,19 @@ impl EndpointPreset {
     /// The wire format this endpoint speaks.
     pub fn dialect(self) -> Dialect {
         match self {
-            Self::OpenAi => Dialect::OpenAiResponses,
+            Self::OpenAI => Dialect::OpenAI,
             Self::Gemini => Dialect::Gemini,
             Self::Anthropic => Dialect::Anthropic,
         }
     }
 
     /// The full endpoint description.
-    pub fn config(self) -> EndpointConfig {
+    pub(crate) fn config(self) -> EndpointConfig {
         match self {
-            Self::OpenAi => EndpointConfig::new(
-                Dialect::OpenAiResponses,
-                "OpenAI",
-                "https://api.openai.com/v1",
-            )
-            .default_model("gpt-5.6-sol"),
+            Self::OpenAI => {
+                EndpointConfig::new(Dialect::OpenAI, "OpenAI", "https://api.openai.com/v1")
+                    .default_model("gpt-5.6-sol")
+            }
             Self::Gemini => EndpointConfig::new(
                 Dialect::Gemini,
                 "Gemini",
@@ -88,21 +82,11 @@ impl EndpointPreset {
     }
 }
 
-impl From<EndpointPreset> for EndpointConfig {
-    fn from(value: EndpointPreset) -> Self {
-        value.config()
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    const ALL: [EndpointPreset; 3] = [
-        EndpointPreset::OpenAi,
-        EndpointPreset::Gemini,
-        EndpointPreset::Anthropic,
-    ];
+    const ALL: [Preset; 3] = [Preset::OpenAI, Preset::Gemini, Preset::Anthropic];
 
     #[test]
     fn every_preset_is_fully_populated() {
@@ -126,15 +110,15 @@ mod tests {
     #[test]
     fn preset_urls_match_the_endpoints_freyja_shipped_with() {
         assert_eq!(
-            EndpointPreset::OpenAi.config().url(),
+            Preset::OpenAI.config().url(),
             "https://api.openai.com/v1/responses"
         );
         assert_eq!(
-            EndpointPreset::Gemini.config().url(),
+            Preset::Gemini.config().url(),
             "https://generativelanguage.googleapis.com/v1beta/interactions"
         );
         assert_eq!(
-            EndpointPreset::Anthropic.config().url(),
+            Preset::Anthropic.config().url(),
             "https://api.anthropic.com/v1/messages"
         );
     }

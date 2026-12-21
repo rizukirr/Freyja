@@ -54,7 +54,9 @@ async fn openai_uploads_a_jsonl_file_then_creates_the_batch() {
             r#"{"id":"batch_1","status":"validating","request_counts":{"total":2,"completed":0,"failed":0}}"#,
         ),
     ]);
-    let client = Client::custom(Dialect::OpenAiResponses, "openai", base, "key");
+    let client = Client::new(Dialect::OpenAI, base)
+        .api_key("key")
+        .label("openai");
     let batch = client.submit_batch(&[hi("a"), hi("b")]).await.unwrap();
     assert_eq!(batch.id, "batch_1");
     assert_eq!(batch.status, BatchStatus::InProgress);
@@ -88,7 +90,9 @@ async fn openai_chat_lines_post_to_chat_completions() {
         http("200 OK", r#"{"id":"file-1"}"#),
         http("200 OK", r#"{"id":"batch_1","status":"validating"}"#),
     ]);
-    let client = Client::custom(Dialect::OpenAiChat, "openai", base, "key");
+    let client = Client::new(Dialect::OpenAIChat, base)
+        .api_key("key")
+        .label("openai");
     client.submit_batch(&[hi("a")]).await.unwrap();
     let upload = sent.recv().unwrap();
     assert!(upload.contains(r#""url":"/v1/chat/completions""#));
@@ -112,7 +116,9 @@ async fn openai_results_read_both_files_across_chunks() {
         chunked(&[head, &tail]),
         chunked(&[failed]),
     ]);
-    let client = Client::custom(Dialect::OpenAiResponses, "openai", base, "key");
+    let client = Client::new(Dialect::OpenAI, base)
+        .api_key("key")
+        .label("openai");
     let results = client.batch_results("batch_1").await.unwrap();
 
     assert!(sent.recv().unwrap().starts_with("GET /batches/batch_1 "));
@@ -151,7 +157,9 @@ async fn a_parsed_batch_response_equals_what_generate_returns() {
         ),
         chunked(&[&format!("{wrapped}\n")]),
     ]);
-    let client = Client::custom(Dialect::OpenAiResponses, "openai", base, "key");
+    let client = Client::new(Dialect::OpenAI, base)
+        .api_key("key")
+        .label("openai");
     let direct = client.generate(&hi("a").request).await.unwrap();
     let results = client.batch_results("batch_1").await.unwrap();
     let BatchOutcome::Succeeded(batched) = &results[0].outcome else {
@@ -166,7 +174,9 @@ async fn anthropic_posts_requests_with_params() {
         "200 OK",
         r#"{"id":"msgbatch_1","processing_status":"in_progress","request_counts":{"processing":1,"succeeded":0,"errored":0,"canceled":0,"expired":0}}"#,
     )]);
-    let client = Client::custom(Dialect::Anthropic, "anthropic", base, "key");
+    let client = Client::new(Dialect::Anthropic, base)
+        .api_key("key")
+        .label("anthropic");
     let batch = client.submit_batch(&[hi("a")]).await.unwrap();
     assert_eq!(batch.id, "msgbatch_1");
     assert_eq!(batch.counts.total, 1);
@@ -195,7 +205,9 @@ async fn anthropic_results_map_every_outcome() {
         ),
         chunked(&[&lines]),
     ]);
-    let client = Client::custom(Dialect::Anthropic, "anthropic", base, "key");
+    let client = Client::new(Dialect::Anthropic, base)
+        .api_key("key")
+        .label("anthropic");
     let results = client.batch_results("msgbatch_1").await.unwrap();
 
     assert!(
@@ -228,7 +240,9 @@ async fn results_before_the_batch_ends_are_refused() {
         "200 OK",
         r#"{"id":"msgbatch_1","processing_status":"in_progress"}"#,
     )]);
-    let client = Client::custom(Dialect::Anthropic, "anthropic", base, "key");
+    let client = Client::new(Dialect::Anthropic, base)
+        .api_key("key")
+        .label("anthropic");
     let error = client.batch_results("msgbatch_1").await.unwrap_err();
     assert!(matches!(error, Error::InvalidRequest { .. }));
 }
@@ -242,8 +256,12 @@ async fn cancel_posts_to_each_providers_cancel_path() {
             r#"{"id":"msgbatch_1","processing_status":"canceling"}"#,
         ),
     ]);
-    let openai = Client::custom(Dialect::OpenAiResponses, "openai", base.clone(), "key");
-    let anthropic = Client::custom(Dialect::Anthropic, "anthropic", base, "key");
+    let openai = Client::new(Dialect::OpenAI, base.clone())
+        .api_key("key")
+        .label("openai");
+    let anthropic = Client::new(Dialect::Anthropic, base)
+        .api_key("key")
+        .label("anthropic");
     assert_eq!(
         openai.cancel_batch("batch_1").await.unwrap().status,
         BatchStatus::Cancelling
@@ -270,7 +288,9 @@ async fn a_rate_limited_status_check_is_a_rate_limit() {
         "429 Too Many Requests",
         r#"{"error":{"message":"slow down"}}"#,
     )]);
-    let client = Client::custom(Dialect::Anthropic, "anthropic", base, "key");
+    let client = Client::new(Dialect::Anthropic, base)
+        .api_key("key")
+        .label("anthropic");
     assert!(matches!(
         client.batch("msgbatch_1").await.unwrap_err(),
         Error::RateLimit { .. }
@@ -280,8 +300,12 @@ async fn a_rate_limited_status_check_is_a_rate_limit() {
 #[tokio::test]
 async fn nothing_is_sent_for_a_batch_that_cannot_go() {
     let (base, sent) = common::serve(&[]);
-    let anthropic = Client::custom(Dialect::Anthropic, "anthropic", base.clone(), "key");
-    let gemini = Client::custom(Dialect::Gemini, "gemini", base, "key");
+    let anthropic = Client::new(Dialect::Anthropic, base.clone())
+        .api_key("key")
+        .label("anthropic");
+    let gemini = Client::new(Dialect::Gemini, base)
+        .api_key("key")
+        .label("gemini");
 
     assert!(matches!(
         anthropic.submit_batch(&[]).await.unwrap_err(),
@@ -329,7 +353,9 @@ async fn extra_body_fields_reach_the_batch_params() {
         "200 OK",
         r#"{"id":"msgbatch_1","processing_status":"in_progress"}"#,
     )]);
-    let client = Client::custom(Dialect::Anthropic, "anthropic", base, "key");
+    let client = Client::new(Dialect::Anthropic, base)
+        .api_key("key")
+        .label("anthropic");
     let request = hi("a").request.extra_for(
         Dialect::Anthropic,
         serde_json::json!({"metadata": {"user_id": "u-1"}}),

@@ -9,7 +9,7 @@
 //! times each and prints how many answers passed.
 
 use freyja::testing::{Eval, called, contains};
-use freyja::{Agent, Client, Decision, EndpointPreset, Index, JsonlStorage, StopReason, tool};
+use freyja::{Agent, Client, Decision, Index, JsonlStorage, Preset, StopReason, tool};
 use std::io::{self, BufRead, Write};
 
 #[tool(
@@ -30,11 +30,7 @@ fn refund_order(order_id: String, reason: String) -> String {
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let client = Client::from_env(
-        EndpointPreset::OpenAi
-            .config()
-            .default_model("gpt-5.4-mini"),
-    )?;
+    let client = Client::from_preset(Preset::OpenAI).default_model("gpt-5.4-mini");
 
     let help = Index::new(client.clone(), "text-embedding-3-small");
     help.add([

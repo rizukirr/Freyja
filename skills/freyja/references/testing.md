@@ -62,11 +62,11 @@ async fn finds_the_refund_article() {
 
 ```rust,no_run
 use freyja::testing::Cassette;
-use freyja::{Agent, Client, EndpointPreset};
+use freyja::{Agent, Client, Preset};
 
 async fn replayed() -> Result<(), Box<dyn std::error::Error>> {
     let model = Cassette::new("tests/fixtures/hello.jsonl", || {
-        Client::from_env(EndpointPreset::OpenAi)
+        Ok(Client::from_preset(Preset::OpenAI))
     })?;
     let run = Agent::new(model).ask("hi").await?;
     assert!(!run.answer.is_empty());
