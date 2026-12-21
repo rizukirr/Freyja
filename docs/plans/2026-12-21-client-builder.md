@@ -1,7 +1,7 @@
 # client-builder: Implementation Plan
 
 **Spec:** docs/specs/2026-12-21-client-builder-design.md
-**Goal:** Every Freyja client is created through `Client::new`, `Client::from_preset` or `Client::from_env`, configured with chainable methods on `Client`.
+**Goal:** Every Freyja client is created through `Client::new` or `Client::from_preset`, configured with chainable methods on `Client`.
 **Architecture:** `Client` keeps its private `EndpointConfig`. Each new `Client` method applies the matching change to that config and returns `Self`. `EndpointConfig`'s constructor and builders become `pub(crate)`, `EndpointPreset` becomes `Preset`, and the old constructors are deleted.
 
 ## Global constraints
@@ -29,8 +29,8 @@ Client::new(Dialect::OpenAiChat, "https://api.deepseek.com/v1")
 Client::new(Dialect::OpenAiChat, "http://localhost:8080/v1");
 
 // presets
-Client::from_preset(Preset::Anthropic).api_key(key);
-Client::from_env(Preset::Anthropic)?;            // reads ANTHROPIC_API_KEY
+Client::from_preset(Preset::Anthropic);              // reads ANTHROPIC_API_KEY when set
+Client::from_preset(Preset::Anthropic).api_key(key); // or overrides it
 
 // every other setting
 .auth(Auth::Query("key")) .header(n, v) .secret_header(n, v) .path(p) .query(n, v)
@@ -41,9 +41,9 @@ Migration from the old API:
 
 | Old | New |
 |---|---|
-| `Client::from_env(EndpointPreset::X)?` | `Client::from_env(Preset::X)?` |
+| `Client::from_env(EndpointPreset::X)?` | `Client::from_preset(Preset::X)` |
 | `Client::new(EndpointPreset::X, key)` | `Client::from_preset(Preset::X).api_key(key)` |
-| `Client::from_env(EndpointPreset::X.config().default_model(m))?` | `Client::from_env(Preset::X)?.default_model(m)` |
+| `Client::from_env(EndpointPreset::X.config().default_model(m))?` | `Client::from_preset(Preset::X).default_model(m)` |
 | `Client::custom(d, name, url, key)` | `Client::new(d, url).api_key(key).label(name)` |
 | `Client::new(EndpointConfig::new(d, name, url).opt(..), key)` | `Client::new(d, url).api_key(key).label(name).opt(..)` |
 | `Client::from_env(EndpointConfig::new(d, name, url).api_key_env("V"))?` | `Client::new(d, url).api_key(std::env::var("V")?).label(name)` |
@@ -82,7 +82,7 @@ A config used only to read fields, such as `config.url()`, is read through `clie
 
 - [ ] Step 1: In `src/endpoint/presets.rs`, rename `EndpointPreset` to `Preset`. Keep `api_key_env()` and `dialect()` public. Make `config()` `pub(crate)`. Delete `impl From<EndpointPreset> for EndpointConfig`. Update its module docs and tests to the new names.
 - [ ] Step 2: In `src/endpoint/mod.rs`, make `EndpointConfig::new` and every builder method (`auth`, `api_key_env`, `default_model`, `header`, `secret_header`, `path`, `query`, `secret_query`, `body`, `prompt_cache`, `token_limit_field`) `pub(crate)`. Keep `url`, `stream_url`, `is_secret_header`, `is_secret_query` and all fields public. Rewrite the doc examples on these items to use `Client` methods, since a doctest cannot call a `pub(crate)` item.
-- [ ] Step 3: In `src/client/mod.rs`, replace the constructors. Delete `custom`, `without_key`, `with_http_client`, the old `new`, the old `from_env` and the `Optional` trait. Keep `host_label`. Add:
+- [ ] Step 3: In `src/client/mod.rs`, replace the constructors. Delete `custom`, `without_key`, `with_http_client`, the old `new`, `from_env` and the `Optional` trait. Keep `host_label`. Call `self.require_key()?` first in every public `Client` method that sends a request, including `generate`, `generate_as`, `stream`, `embed` and any batch or file method that reaches the network, before any network call. Add:
 
 ```rust
     /// Creates a client for any endpoint, with no key.
@@ -101,24 +101,26 @@ A config used only to read fields, such as `config.url()`, is read through `clie
     }
 
     /// Creates a client for a provider Freyja ships, with its URL, dialect,
-    /// name and default model, and no key until [`Client::api_key`].
+    /// name and default model.
+    ///
+    /// The key is read from the preset's usual variable, such as
+    /// `ANTHROPIC_API_KEY`, when it is set and not empty. [`Client::api_key`]
+    /// overrides it. A client still without a key fails its first request
+    /// with [`Error::MissingApiKey`] naming the variable.
     pub fn from_preset(preset: Preset) -> Self {
-        Self::build(preset.config(), None, crate::transport::default_http())
+        let key = std::env::var(preset.api_key_env()).ok().filter(|key| !key.is_empty());
+        Self::build(preset.config(), key, crate::transport::default_http())
     }
 
-    /// Creates a client for a preset, reading the key from its usual
-    /// variable, such as `ANTHROPIC_API_KEY`.
-    ///
-    /// Fails with [`Error::MissingApiKey`] naming the variable when it is
-    /// unset or empty.
-    pub fn from_env(preset: Preset) -> Result<Self, Error> {
-        let variable = preset.api_key_env();
-        match std::env::var(variable) {
-            Ok(key) if !key.is_empty() => Ok(Client::from_preset(preset).api_key(key)),
-            _ => Err(Error::MissingApiKey {
-                endpoint: preset.config().name,
+    /// Fails with [`Error::MissingApiKey`] when the endpoint names a key
+    /// variable, as every preset does, and no key was found or set.
+    fn require_key(&self) -> Result<(), Error> {
+        match (&self.api_key, self.config.api_key_env) {
+            (None, Some(variable)) if self.config.auth != Auth::None => Err(Error::MissingApiKey {
+                endpoint: self.config.name.clone(),
                 variable: Some(variable.to_string()),
             }),
+            _ => Ok(()),
         }
     }
 
@@ -159,8 +161,8 @@ A config used only to read fields, such as `config.url()`, is read through `clie
 ```
 
   Format them with `cargo fmt`. Rewrite the type-level and method doc examples in this file to the new API.
-- [ ] Step 4: Replace the unit tests for the deleted constructors with tests that cover: `new` storing no key, and `.api_key("k")` and `.api_key(String::from("k"))` storing `Some("k")`; the default label `localhost:8080` for `http://localhost:8080/v1` and `api.deepseek.com` for `https://api.deepseek.com/v1`; `.label("x")` replacing it; `from_preset` for each of the three presets giving the same `dialect`, `name`, `base_url` and `default_model` as `Preset::X.config()`; `from_env` returning `Error::MissingApiKey` with `variable` equal to `Some("GEMINI_API_KEY")` when that variable is unset, guarded so the test returns early without asserting when `GEMINI_API_KEY` is set in the environment, and never setting or removing a real provider variable; `client.config().default_model` reading `Some(..)` after `.default_model(..)`. Keep the existing redaction test, rewritten to build with `Client::new`.
-- [ ] Step 5: In `src/lib.rs`, export `Preset` instead of `EndpointPreset`, keep `EndpointConfig`, `Auth`, `TokenLimitField` and `Client`, and remove `Optional`. Update the crate doc example to `Client::from_env(Preset::OpenAi)?`.
+- [ ] Step 4: Replace the unit tests for the deleted constructors with tests that cover: `new` storing no key, and `.api_key("k")` and `.api_key(String::from("k"))` storing `Some("k")`; the default label `localhost:8080` for `http://localhost:8080/v1` and `api.deepseek.com` for `https://api.deepseek.com/v1`; `.label("x")` replacing it; `from_preset` for each of the three presets giving the same `dialect`, `name`, `base_url` and `default_model` as `Preset::X.config()`; `.api_key("k")` on a preset client storing `Some("k")`; a preset client with its `api_key` field set to `None` in the test returning `Error::MissingApiKey` with `variable` equal to the preset's variable from `generate`, without any network call; a `Client::new` client with no key passing `require_key`; no test sets or removes a real provider variable; `client.config().default_model` reading `Some(..)` after `.default_model(..)`. Keep the existing redaction test, rewritten to build with `Client::new`.
+- [ ] Step 5: In `src/lib.rs`, export `Preset` instead of `EndpointPreset`, keep `EndpointConfig`, `Auth`, `TokenLimitField` and `Client`, and remove `Optional`. Update the crate doc example to `Client::from_preset(Preset::OpenAi)`.
 - [ ] Step 6: Fix every other file in this task's list: replace `EndpointPreset` with `Preset`, and rewrite each doc example and in-crate test that builds a client with the old constructors, following the migration table. In-crate code may keep calling `EndpointConfig::new` and its builders, since they are `pub(crate)`.
 - [ ] Step 7: Run `cargo test --lib --all-features && cargo test --doc --all-features && cargo clippy --lib --all-features -- -D warnings`. Integration tests in `tests/` are Task 2 and may not compile yet.
 - [ ] Step 8: Commit.
@@ -194,7 +196,7 @@ A config used only to read fields, such as `config.url()`, is read through `clie
 - [ ] Step 4: Run `cargo test --all-features --tests`.
 - [ ] Step 5: Commit.
 
-### Task 3: Examples, README, skill and changelog → verify: `cargo clippy --all-targets --all-features -- -D warnings && cargo test --all-features && (cd skill-check && cargo test) && ! grep -rnE "EndpointPreset|EndpointConfig::new|Client::custom|without_key|with_http_client" README.md skills examples`
+### Task 3: Examples, README, skill and changelog → verify: `cargo clippy --all-targets --all-features -- -D warnings && cargo test --all-features && (cd skill-check && cargo test) && ! grep -rnE "EndpointPreset|EndpointConfig::new|Client::custom|Client::from_env|without_key|with_http_client" README.md skills examples`
 
 **Blocked by:** Task 2
 
@@ -211,12 +213,12 @@ A config used only to read fields, such as `config.url()`, is read through `clie
 - Modify: `skills/freyja/references/testing.md`
 - Modify: `CHANGELOG.md`
 
-- [ ] Step 1: Rewrite every client construction in the examples, the README and the skill files to the new API using the migration table. In `skills/freyja/SKILL.md`, the providers table lists `Client::from_env(Preset::X)?` for the presets, `Client::new(Dialect::OpenAiChat, url).api_key(key)` for other services, and the same without `.api_key` for local servers. Its `clients()` code block shows `from_env` with `.default_model`, a DeepSeek client with `.api_key(std::env::var("DEEPSEEK_API_KEY")?)` and `.default_model`, and a local client with no key.
+- [ ] Step 1: Rewrite every client construction in the examples, the README and the skill files to the new API using the migration table. In `skills/freyja/SKILL.md`, the providers table lists `Client::from_preset(Preset::X)` for the presets, saying it reads the usual variable and `.api_key` overrides it, `Client::new(Dialect::OpenAiChat, url).api_key(key)` for other services, and the same without `.api_key` for local servers. Its `clients()` code block shows `from_preset` with `.default_model`, a DeepSeek client with `.api_key(std::env::var("DEEPSEEK_API_KEY")?)` and `.default_model`, and a local client with no key.
 - [ ] Step 2: In `CHANGELOG.md`, replace the existing `## Unreleased` section with one that says client creation was redesigned around `Client`, lists the new constructors and methods, says the old constructors and `EndpointPreset` were removed and `EndpointConfig` can no longer be built directly, and includes the migration table from this plan.
 - [ ] Step 3: Run this task's verify command.
 - [ ] Step 4: Commit.
 
-### Task 4: Docs site → verify: `cd /home/rizukirr/Projects/freyja-web/.vibe-worktrees/client-builder && ! grep -rnE "EndpointPreset|EndpointConfig::new|Client::custom|without_key|with_http_client" docs src static/llms.txt && npm run build && npm test`
+### Task 4: Docs site → verify: `cd /home/rizukirr/Projects/freyja-web/.vibe-worktrees/client-builder && ! grep -rnE "EndpointPreset|EndpointConfig::new|Client::custom|Client::from_env|without_key|with_http_client" docs src static/llms.txt && npm run build && npm test`
 
 **Blocked by:** Task 1
 
@@ -224,7 +226,7 @@ A config used only to read fields, such as `config.url()`, is read through `clie
 - Modify: every file under `/home/rizukirr/Projects/freyja-web/.vibe-worktrees/client-builder/docs`, `/home/rizukirr/Projects/freyja-web/.vibe-worktrees/client-builder/src` and `/home/rizukirr/Projects/freyja-web/.vibe-worktrees/client-builder/static/llms.txt` that the verify grep matches, and `docs/reference/client.md` in that worktree.
 
 - [ ] Step 1: Run `npm ci` in the docs worktree if `node_modules` is missing.
-- [ ] Step 2: In `docs/reference/client.md`, replace the constructor sections with `Client::new`, `Client::from_preset`, `Client::from_env` and `api_key`, then one section listing the configuration methods with a one-line description each, using the API block at the top of this plan. Keep the sections for the request methods as they are.
+- [ ] Step 2: In `docs/reference/client.md`, replace the constructor sections with `Client::new`, `Client::from_preset` and `api_key`, then one section listing the configuration methods with a one-line description each, using the API block at the top of this plan. Keep the sections for the request methods as they are.
 - [ ] Step 3: Rewrite every other match of the verify grep to the new API using the migration table. Pages that explain a setting, such as headers or query keys on the custom endpoints page, keep their explanation and show it as a `Client` method.
 - [ ] Step 4: Run this task's verify command.
 - [ ] Step 5: Commit in the docs worktree, on its branch `repl-run/client-builder`.
