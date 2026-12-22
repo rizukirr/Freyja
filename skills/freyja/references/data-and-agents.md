@@ -78,7 +78,7 @@ Guards, budgets and `Cancel` work on MCP tools too. Put a guard on the ones that
 
 ### Serving tools as an MCP server
 
-`Mcp::server` (freyja-mcp 0.12 and later) serves freyja tools to any MCP client, such as Claude Code, over stdio. The same `#[tool]` functions work in an agent and in the server.
+`Mcp::server` serves freyja tools to any MCP client, such as Claude Code, over stdio. The same `#[tool]` functions work in an agent and in the server.
 
 ```rust,no_run
 use freyja::tool;

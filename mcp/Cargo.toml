@@ -1,7 +1,7 @@
 [package]
 name = "freyja-mcp"
 # Released together with freyja, at the same version.
-version = "0.11.0"
+version = "0.12.0"
 edition = "2024"
 rust-version = "1.88"
 license = "MIT"
@@ -22,7 +22,7 @@ http = ["rmcp/transport-streamable-http-client-reqwest", "rmcp/reqwest"]
 server = ["rmcp/server", "rmcp/transport-io"]
 
 [dependencies]
-freyja = { version = "0.11.0", path = ".." }
+freyja = { version = "0.12.0", path = ".." }
 rmcp = { version = "3.12.0", default-features = false, features = ["client"] }
 serde_json = "1.0.157"
 tokio = { version = "1", features = ["process"] }

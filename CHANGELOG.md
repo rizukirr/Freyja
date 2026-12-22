@@ -2,7 +2,9 @@
 
 Notable changes per release. Freyja is pre-1.0, so a minor version may break.
 
-## Unreleased
+## 0.12.0 - 2026-12-22
+
+freyja-mcp can now serve freyja tools as an MCP server, so the same `#[tool]` functions work in an agent and in Claude Code or any other MCP client. Nothing breaks.
 
 ### Added
 
