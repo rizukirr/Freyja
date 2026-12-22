@@ -12,13 +12,14 @@ documentation = "https://docs.rs/freyja-mcp"
 keywords = ["llm", "ai", "agent", "mcp", "tools"]
 categories = ["api-bindings", "asynchronous"]
 
-# Both transports are on by default. Turn one off to keep its dependencies
-# out of the build. MCP spawns processes and runs background tasks, so this
+# Both client transports and the stdio server are on by default. Turn one
+# off to keep its dependencies out of the build. MCP spawns processes and runs background tasks, so this
 # crate needs tokio, unlike freyja itself.
 [features]
-default = ["stdio", "http"]
+default = ["stdio", "http", "server"]
 stdio = ["rmcp/transport-child-process"]
 http = ["rmcp/transport-streamable-http-client-reqwest", "rmcp/reqwest"]
+server = ["rmcp/server", "rmcp/transport-io"]
 
 [dependencies]
 freyja = { version = "0.11.0", path = ".." }
