@@ -18,12 +18,14 @@ use serde_json::json;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-#[tool(description = "adds two numbers together", strict = true)]
+/// adds two numbers together
+#[tool(strict = true)]
 fn add(a: i64, b: i64) -> i64 {
     a + b
 }
 
-#[tool(description = "waits, then echoes a word back")]
+/// waits, then echoes a word back
+#[tool]
 async fn echo(word: String) -> String {
     tokio::time::sleep(std::time::Duration::from_millis(200)).await;
     word
@@ -32,12 +34,14 @@ async fn echo(word: String) -> String {
 /// Per-run state a tool reads out of the [`Context`].
 struct UserId(String);
 
-#[tool(description = "names the user this run belongs to")]
+/// names the user this run belongs to
+#[tool]
 fn whoami(cx: &Context) -> Result<String, ToolError> {
     Ok(cx.require::<UserId>()?.0.clone())
 }
 
-#[tool(description = "always fails")]
+/// always fails
+#[tool]
 fn sealed() -> Result<String, String> {
     Err("the vault is sealed".to_string())
 }

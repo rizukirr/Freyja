@@ -12,7 +12,8 @@
 
 use freyja::{Agent, Client, Dialect, tool};
 
-#[tool(description = "Adds two numbers")]
+/// Adds two numbers
+#[tool]
 fn add(a: i64, b: i64) -> i64 {
     a + b
 }

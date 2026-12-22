@@ -26,12 +26,14 @@ use freyja::{Agent, Decision, Model, tool};
 
 const PROMPT: &str = "You are a support agent. Look up an order before talking about it.";
 
-#[tool(description = "Looks up an order by its id and returns its status")]
+/// Looks up an order by its id and returns its status
+#[tool]
 fn lookup_order(order_id: String) -> String {
     format!("{order_id}: shipped")
 }
 
-#[tool(description = "Refunds an order in full. A person approves it first")]
+/// Refunds an order in full. A person approves it first
+#[tool]
 fn refund_order(order_id: String) -> String {
     format!("refunded {order_id}")
 }
@@ -120,7 +122,8 @@ Most of the time and money goes to model calls, so fewer turns and shorter input
 use freyja::tool;
 use std::time::Duration;
 
-#[tool(description = "Counts the lines of the server log that contain a word")]
+/// Counts the lines of the server log that contain a word
+#[tool]
 async fn count_in_log(word: String) -> Result<String, String> {
     // Reading a big file blocks, so it runs on a thread made for that.
     let work = tokio::task::spawn_blocking(move || {

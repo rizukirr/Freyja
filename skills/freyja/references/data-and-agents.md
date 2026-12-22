@@ -84,7 +84,8 @@ Guards, budgets and `Cancel` work on MCP tools too. Put a guard on the ones that
 use freyja::tool;
 use freyja_mcp::{Mcp, McpError};
 
-#[tool(description = "Adds two numbers")]
+/// Adds two numbers
+#[tool]
 fn add(a: i64, b: i64) -> i64 {
     a + b
 }

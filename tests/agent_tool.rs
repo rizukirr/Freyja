@@ -81,7 +81,8 @@ async fn the_inner_agent_answers_the_task_and_its_tokens_count() {
 
 struct User(&'static str);
 
-#[tool(description = "says who is asking")]
+/// says who is asking
+#[tool]
 fn whoami(cx: &Context) -> Result<String, String> {
     cx.get::<User>()
         .map(|user| user.0.to_string())

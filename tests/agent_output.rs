@@ -104,7 +104,8 @@ async fn an_agent_sends_the_format_and_parses_the_answer() {
 
 #[tokio::test]
 async fn the_format_rides_every_turn_of_a_tool_loop() {
-    #[freyja::tool(description = "looks up a customer")]
+    /// looks up a customer
+    #[freyja::tool]
     fn customer(id: u32) -> String {
         format!("customer {id} is Ana")
     }
