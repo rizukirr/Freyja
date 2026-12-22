@@ -44,7 +44,9 @@ impl Mcp {
 #[must_use = "a server does nothing until it is served"]
 pub struct McpServer {
     info: Implementation,
-    tools: Vec<(Arc<dyn Tool>, ToolDefinition)>,
+    /// Each tool with its MCP listing, built once when it is added, so a
+    /// listing copies no schema.
+    tools: Vec<(Arc<dyn Tool>, rmcp::model::Tool)>,
     context: Arc<Context>,
 }
 
@@ -59,10 +61,10 @@ impl McpServer {
     /// name.
     pub fn tools(mut self, tools: impl IntoIterator<Item = Arc<dyn Tool>>) -> Self {
         for tool in tools {
-            let definition = tool.definition();
+            let listing = describe(tool.definition());
             self.tools
                 .retain(|(existing, _)| existing.name() != tool.name());
-            self.tools.push((tool, definition));
+            self.tools.push((tool, listing));
         }
         self
     }
@@ -128,11 +130,12 @@ impl ServerHandler for Handler {
         _request: Option<PaginatedRequestParams>,
         _context: RequestContext<RoleServer>,
     ) -> Result<ListToolsResult, ErrorData> {
+        // A clone shares the schema, which sits behind an `Arc`.
         let tools = self
             .0
             .tools
             .iter()
-            .map(|(_, definition)| describe(definition))
+            .map(|(_, listing)| listing.clone())
             .collect();
         Ok(ListToolsResult::with_all_items(tools))
     }
@@ -165,14 +168,14 @@ impl ServerHandler for Handler {
 }
 
 /// A freyja tool definition as the MCP tool a client lists.
-fn describe(definition: &ToolDefinition) -> rmcp::model::Tool {
-    let schema: JsonObject = match &definition.parameters {
-        serde_json::Value::Object(schema) => schema.clone(),
-        _ => serde_json::from_value(serde_json::json!({"type": "object"})).unwrap_or_default(),
+fn describe(definition: ToolDefinition) -> rmcp::model::Tool {
+    let schema: JsonObject = match definition.parameters {
+        serde_json::Value::Object(schema) => schema,
+        _ => JsonObject::from_iter([("type".to_string(), "object".into())]),
     };
     rmcp::model::Tool::new_with_raw(
-        definition.name.clone(),
-        definition.description.clone().map(Into::into),
+        definition.name,
+        definition.description.map(Into::into),
         schema,
     )
 }
