@@ -10,7 +10,8 @@ use freyja::{Agent, Decision, InMemoryStorage, StopReason, tool};
 use serde_json::json;
 use std::sync::Arc;
 
-#[tool(description = "Refunds an order in full")]
+/// Refunds an order in full
+#[tool]
 fn refund_order(order_id: String) -> String {
     format!("refunded {order_id}")
 }

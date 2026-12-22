@@ -12,7 +12,8 @@ use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-#[tool(description = "adds two numbers together")]
+/// adds two numbers together
+#[tool]
 fn add(a: i64, b: i64) -> i64 {
     a + b
 }

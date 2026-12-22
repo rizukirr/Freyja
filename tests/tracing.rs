@@ -15,7 +15,8 @@ use tracing::field::{Field, Visit};
 use tracing::span::{Attributes, Id, Record};
 use tracing::{Event, Level, Metadata, Subscriber};
 
-#[tool(description = "adds two numbers together")]
+/// adds two numbers together
+#[tool]
 fn add(a: i64, b: i64) -> i64 {
     a + b
 }

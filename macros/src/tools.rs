@@ -1,18 +1,16 @@
 use proc_macro2::TokenStream;
 use quote::{format_ident, quote};
 use syn::{
-    Error, FnArg, Ident, ItemFn, LitBool, LitStr, Result, Token, Visibility, parse::Parse,
-    parse::ParseStream,
+    Attribute, Error, Expr, FnArg, Ident, ItemFn, Lit, LitBool, Meta, Result, Token, Visibility,
+    parse::Parse, parse::ParseStream,
 };
 
 pub(crate) struct ToolAttrs {
-    pub(crate) description: LitStr,
     pub(crate) strict: bool,
 }
 
 impl Parse for ToolAttrs {
     fn parse(input: ParseStream<'_>) -> Result<Self> {
-        let mut description = None;
         let mut strict = false;
 
         while !input.is_empty() {
@@ -20,12 +18,17 @@ impl Parse for ToolAttrs {
             input.parse::<Token![=]>()?;
 
             match key.to_string().as_str() {
-                "description" => description = Some(input.parse::<LitStr>()?),
                 "strict" => strict = input.parse::<LitBool>()?.value,
+                "description" => {
+                    return Err(Error::new_spanned(
+                        key,
+                        "a tool's description is its `///` doc comment; move this text into one above the function",
+                    ));
+                }
                 _ => {
                     return Err(Error::new_spanned(
                         key,
-                        "unknown tool attribute; expected `description` or `strict`",
+                        "unknown tool attribute; expected `strict`",
                     ));
                 }
             }
@@ -36,23 +39,21 @@ impl Parse for ToolAttrs {
             input.parse::<Token![,]>()?;
         }
 
-        let description = description.ok_or_else(|| {
-            Error::new(
-                proc_macro2::Span::call_site(),
-                "missing description = \"...\"",
-            )
-        })?;
-
-        Ok(Self {
-            description,
-            strict,
-        })
+        Ok(Self { strict })
     }
 }
 
 pub(crate) fn expand(attributes: TokenStream, input: TokenStream) -> Result<TokenStream> {
     let attributes = syn::parse2::<ToolAttrs>(attributes)?;
     let mut function = syn::parse2::<ItemFn>(input)?;
+    // The doc comment moves to the tool's constant, where rustdoc shows it,
+    // and becomes the description the model reads.
+    let (docs, attrs): (Vec<Attribute>, Vec<Attribute>) = function
+        .attrs
+        .drain(..)
+        .partition(|attribute| attribute.path().is_ident("doc"));
+    function.attrs = attrs;
+    let description = description(&docs, &function.sig.ident)?;
 
     let is_async = function.sig.asyncness.is_some();
     // Textual, because a proc macro sees tokens and not types. A `Result` alias
@@ -93,7 +94,6 @@ pub(crate) fn expand(attributes: TokenStream, input: TokenStream) -> Result<Toke
     let arguments_name = format_ident!("__Freyja{}Arguments", pascal_case(&name));
     let definition_name = format_ident!("__freyja_tool_{name}_definition");
     let type_name = format_ident!("__freyja_tool_{name}_type");
-    let description = attributes.description;
     let strict = attributes.strict;
 
     function.sig.ident = implementation_name.clone();
@@ -192,10 +192,47 @@ pub(crate) fn expand(attributes: TokenStream, input: TokenStream) -> Result<Toke
             }
         }
 
-        #[doc = #description]
+        #( #docs )*
         #[allow(non_upper_case_globals)]
         #visibility const #name: #type_name = #type_name;
     })
+}
+
+/// The description the model reads: the doc comment, each paragraph's lines
+/// joined by a space and paragraphs separated by a blank line.
+fn description(docs: &[Attribute], name: &Ident) -> Result<String> {
+    let mut lines = Vec::new();
+    for attribute in docs {
+        let Meta::NameValue(pair) = &attribute.meta else {
+            return Err(Error::new_spanned(
+                attribute,
+                "expected a `///` doc comment",
+            ));
+        };
+        let Expr::Lit(syn::ExprLit {
+            lit: Lit::Str(text),
+            ..
+        }) = &pair.value
+        else {
+            return Err(Error::new_spanned(
+                &pair.value,
+                "a tool's doc comment must be plain text, since it is the description the model reads",
+            ));
+        };
+        lines.extend(text.value().split('\n').map(|line| line.trim().to_string()));
+    }
+    let paragraphs: Vec<String> = lines
+        .split(|line| line.is_empty())
+        .filter(|paragraph| !paragraph.is_empty())
+        .map(|paragraph| paragraph.join(" "))
+        .collect();
+    if paragraphs.is_empty() {
+        return Err(Error::new_spanned(
+            name,
+            "add a `///` doc comment to this tool; it is the description the model reads",
+        ));
+    }
+    Ok(paragraphs.join("\n\n"))
 }
 
 /// Whether a parameter is the optional leading `&Context`.
@@ -253,49 +290,83 @@ mod tests {
     use quote::quote;
 
     #[test]
-    fn parser_requires_a_description() {
-        let error = syn::parse2::<ToolAttrs>(quote!(strict = true))
-            .err()
-            .expect("attributes without a description should fail");
-        assert_eq!(error.to_string(), "missing description = \"...\"");
-    }
-
-    #[test]
     fn parser_defaults_strict_to_false() {
-        let attributes =
-            syn::parse2::<ToolAttrs>(quote!(description = "adds")).expect("attributes parse");
-        assert_eq!(attributes.description.value(), "adds");
+        let attributes = syn::parse2::<ToolAttrs>(quote!()).expect("attributes parse");
         assert!(!attributes.strict);
     }
 
     #[test]
     fn parser_accepts_an_explicit_strict_value() {
-        let attributes = syn::parse2::<ToolAttrs>(quote!(description = "adds", strict = true))
-            .expect("attributes parse");
+        let attributes = syn::parse2::<ToolAttrs>(quote!(strict = true)).expect("attributes parse");
         assert!(attributes.strict);
     }
 
     #[test]
+    fn parser_points_a_description_attribute_at_the_doc_comment() {
+        let error = syn::parse2::<ToolAttrs>(quote!(description = "adds"))
+            .err()
+            .expect("a description attribute should fail");
+        assert!(error.to_string().contains("doc comment"), "{error}");
+    }
+
+    #[test]
     fn parser_rejects_unknown_keys() {
-        let error = syn::parse2::<ToolAttrs>(quote!(description = "adds", other = true))
+        let error = syn::parse2::<ToolAttrs>(quote!(other = true))
             .err()
             .expect("unknown attributes should fail");
         assert_eq!(
             error.to_string(),
-            "unknown tool attribute; expected `description` or `strict`"
+            "unknown tool attribute; expected `strict`"
         );
     }
 
     #[test]
     fn parser_rejects_missing_separators() {
-        assert!(syn::parse2::<ToolAttrs>(quote!(description = "adds" strict = true)).is_err());
+        assert!(syn::parse2::<ToolAttrs>(quote!(strict = true strict = false)).is_err());
+    }
+
+    #[test]
+    fn a_tool_without_a_doc_comment_is_an_error() {
+        let error = expand(
+            quote!(),
+            quote!(
+                fn add(a: i64) -> i64 {
+                    a
+                }
+            ),
+        )
+        .expect_err("a tool without a doc comment should fail");
+        assert!(error.to_string().contains("doc comment"), "{error}");
+    }
+
+    #[test]
+    fn a_doc_comment_becomes_one_description() {
+        let output = expand(
+            quote!(),
+            quote!(
+                /// Adds two
+                /// numbers.
+                ///
+                /// Both are whole.
+                fn add(a: i64, b: i64) -> i64 {
+                    a + b
+                }
+            ),
+        )
+        .expect("documented function expands")
+        .to_string();
+        assert!(
+            output.contains(r#""Adds two numbers.\n\nBoth are whole.""#),
+            "{output}"
+        );
     }
 
     #[test]
     fn expansion_generates_a_parseable_file() {
         let output = expand(
-            quote!(description = "adds two numbers", strict = true),
+            quote!(strict = true),
             quote!(
+                /// adds two numbers
                 fn add(a: i64, b: i64) -> i64 {
                     a + b
                 }
@@ -324,15 +395,16 @@ mod tests {
                 }
             ),
         ] {
-            assert!(expand(quote!(description = "adds"), input).is_err());
+            assert!(expand(quote!(), input).is_err());
         }
     }
 
     #[test]
     fn expansion_accepts_async_functions() {
         let output = expand(
-            quote!(description = "fetches a page"),
+            quote!(),
             quote!(
+                /// fetches a page
                 async fn fetch(url: String) -> String {
                     url
                 }
@@ -346,8 +418,9 @@ mod tests {
     #[test]
     fn expansion_accepts_fallible_functions() {
         let output = expand(
-            quote!(description = "divides"),
+            quote!(),
             quote!(
+                /// divides
                 fn divide(a: i64, b: i64) -> Result<i64, String> {
                     if b == 0 {
                         Err("division by zero".to_string())
@@ -364,8 +437,9 @@ mod tests {
     #[test]
     fn expansion_accepts_a_leading_context_parameter() {
         let output = expand(
-            quote!(description = "greets"),
+            quote!(),
             quote!(
+                /// greets
                 fn greet(cx: &Context, name: String) -> String {
                     let _ = cx;
                     name

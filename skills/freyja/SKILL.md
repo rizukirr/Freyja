@@ -45,7 +45,8 @@ Add these only when the code uses them:
 ```rust,no_run
 use freyja::{Agent, Client, Preset, InMemoryStorage, tool};
 
-#[tool(description = "Looks up an order by its id and returns its status")]
+/// Looks up an order by its id and returns its status
+#[tool]
 fn lookup_order(order_id: String) -> Result<String, String> {
     match order_id.as_str() {
         "A1001" => Ok("shipped, arriving Friday".to_string()),
@@ -109,7 +110,7 @@ A preset client reads its variable once, when it is built, and `.api_key(key)` o
 
 ## Write tools
 
-- `#[tool(description = "...")]` goes on a free function, sync or `async`. Methods, generics and destructured parameters do not compile. Write `pub fn` when the tool is used from another file, because the tool gets the function's visibility.
+- `#[tool]` goes on a free function, sync or `async`, and its `///` doc comment is the description the model reads. A tool with no doc comment does not compile, and neither does the old `description = "..."` attribute. Methods, generics and destructured parameters do not compile. Write `pub fn` when the tool is used from another file, because the tool gets the function's visibility.
 - The description is what the model reads to decide when to call it. Say when to use it and what it returns.
 - Return `Result<T, E>` for anything that can fail. `Result<String, String>` is fine, since any `E` that implements `Display` works. The model reads the error text and can recover. Spell out `Result<...>` in the signature, because the macro does not see through a type alias.
 - Argument types need `Deserialize` and `JsonSchema`. Return types need `Serialize`. A `String` is sent as plain text.
@@ -122,7 +123,8 @@ use freyja::{Agent, Context, Error, ToolError, tool};
 
 struct UserId(String);
 
-#[tool(description = "Lists the open orders of the person in this chat")]
+/// Lists the open orders of the person in this chat
+#[tool]
 async fn my_orders(cx: &Context) -> Result<String, ToolError> {
     // `cx` must be the first parameter. It is left out of the schema.
     let user = cx.require::<UserId>()?;
@@ -187,12 +189,14 @@ Put a guard on every tool that spends money, deletes, sends or runs a command. `
 ```rust,no_run
 use freyja::{Agent, Client, Conversation, Decision, Error, Run, StopReason, Storage, tool};
 
-#[tool(description = "Looks up an order by its id and returns its status")]
+/// Looks up an order by its id and returns its status
+#[tool]
 fn lookup_order(order_id: String) -> String {
     format!("{order_id}: delivered")
 }
 
-#[tool(description = "Refunds an order in full. A person approves it first")]
+/// Refunds an order in full. A person approves it first
+#[tool]
 fn refund_order(order_id: String) -> String {
     format!("refunded {order_id}")
 }

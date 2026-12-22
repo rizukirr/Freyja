@@ -36,7 +36,8 @@
 //! ```
 //! use freyja::{Context, Tool, tool};
 //!
-//! #[tool(description = "adds two numbers together", strict = true)]
+//! /// adds two numbers together
+//! #[tool(strict = true)]
 //! fn add(a: i64, b: i64) -> i64 {
 //!     a + b
 //! }
@@ -55,7 +56,8 @@
 //! # async fn run(client: freyja::Client) -> Result<(), freyja::Error> {
 //! use freyja::{Agent, tool};
 //!
-//! #[tool(description = "adds two numbers together")]
+//! /// adds two numbers together
+//! #[tool]
 //! fn add(a: i64, b: i64) -> i64 {
 //!     a + b
 //! }

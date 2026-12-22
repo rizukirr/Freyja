@@ -2,6 +2,25 @@
 
 Notable changes per release. Freyja is pre-1.0, so a minor version may break.
 
+## Unreleased
+
+### Changed
+
+- **Breaking: a `#[tool]`'s description is its `///` doc comment.** The `description = "..."` attribute is gone, and `strict = true` is the only option left. A doc comment over several lines becomes one description, its lines joined by a space and its paragraphs by a blank line. A tool with no doc comment does not compile, and neither does the old attribute. Both errors say what to write instead.
+
+### Migrating
+
+```rust
+// before
+#[tool(description = "Adds two numbers", strict = true)]
+fn add(a: i64, b: i64) -> i64 { a + b }
+
+// after
+/// Adds two numbers
+#[tool(strict = true)]
+fn add(a: i64, b: i64) -> i64 { a + b }
+```
+
 ## 0.12.0 - 2026-12-22
 
 freyja-mcp can now serve freyja tools as an MCP server, so the same `#[tool]` functions work in an agent and in Claude Code or any other MCP client. Nothing breaks.

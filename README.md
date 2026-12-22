@@ -25,7 +25,8 @@ cargo add tokio --features macros,rt-multi-thread
 ```rust
 use freyja::{Agent, Client, Preset, InMemoryStorage, tool};
 
-#[tool(description = "adds two numbers")]
+/// adds two numbers
+#[tool]
 fn add(a: i64, b: i64) -> i64 {
     a + b
 }

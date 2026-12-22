@@ -5,19 +5,22 @@ use freyja::{Context, Tool, tool};
 use freyja_mcp::{Mcp, McpServer};
 use std::sync::Arc;
 
-#[tool(description = "Adds two numbers")]
+/// Adds two numbers
+#[tool]
 fn add(a: i64, b: i64) -> i64 {
     a + b
 }
 
-#[tool(description = "Always fails")]
+/// Always fails
+#[tool]
 fn broken() -> Result<String, String> {
     Err("the disk is full".to_string())
 }
 
 struct User(&'static str);
 
-#[tool(description = "Says who is asking")]
+/// Says who is asking
+#[tool]
 fn whoami(cx: &Context) -> Result<String, String> {
     cx.get::<User>()
         .map(|user| user.0.to_string())

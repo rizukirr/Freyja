@@ -1,22 +1,26 @@
 use freyja::{Context, Tool, ToolError, tool};
 
-#[tool(description = "adds two numbers together", strict = true)]
+/// adds two numbers together
+#[tool(strict = true)]
 fn add(a: i64, b: i64) -> i64 {
     a + b
 }
 
-#[tool(description = "repeats a word")]
+/// repeats a word
+#[tool]
 fn repeat(word: String, count: usize) -> String {
     word.repeat(count)
 }
 
-#[tool(description = "waits, then echoes a word back")]
+/// waits, then echoes a word back
+#[tool]
 async fn echo(word: String) -> String {
     tokio::task::yield_now().await;
     word
 }
 
-#[tool(description = "divides two numbers")]
+/// divides two numbers
+#[tool]
 fn divide(a: i64, b: i64) -> Result<String, String> {
     match b {
         0 => Err("division by zero".to_string()),
@@ -27,7 +31,8 @@ fn divide(a: i64, b: i64) -> Result<String, String> {
 /// The user id a run carries, read from the context rather than the model.
 struct UserId(String);
 
-#[tool(description = "greets the caller by their id")]
+/// greets the caller by their id
+#[tool]
 fn greet(cx: &Context, greeting: String) -> String {
     match cx.get::<UserId>() {
         Some(id) => format!("{greeting}, {}", id.0),
@@ -168,7 +173,8 @@ async fn a_context_parameter_is_hidden_from_the_model_and_read_at_call_time() {
     );
 }
 
-#[tool(description = "returns two lines")]
+/// returns two lines
+#[tool]
 fn lines() -> String {
     "one\ntwo".to_string()
 }
@@ -178,7 +184,8 @@ enum Mood {
     Happy,
 }
 
-#[tool(description = "returns a unit variant")]
+/// returns a unit variant
+#[tool]
 fn mood() -> Mood {
     Mood::Happy
 }
@@ -189,7 +196,8 @@ struct Reply {
     apple: u8,
 }
 
-#[tool(description = "returns a struct")]
+/// returns a struct
+#[tool]
 fn reply() -> Reply {
     Reply { zebra: 1, apple: 2 }
 }
@@ -209,12 +217,14 @@ async fn a_returned_string_reaches_the_model_as_text() {
 mod elsewhere {
     #![deny(missing_docs)]
 
-    #[freyja::tool(description = "Adds two numbers")]
+    /// Adds two numbers
+    #[freyja::tool]
     pub fn add(a: i64, b: i64) -> i64 {
         a + b
     }
 
-    #[freyja::tool(description = "Doubles a number")]
+    /// Doubles a number
+    #[freyja::tool]
     pub(super) async fn double(value: i64) -> i64 {
         value * 2
     }

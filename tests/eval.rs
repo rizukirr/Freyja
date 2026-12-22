@@ -5,12 +5,14 @@ use freyja::{Agent, Budget, Context, Decision, Error, StopReason, tool};
 use serde_json::json;
 use std::sync::Arc;
 
-#[tool(description = "looks up an order")]
+/// looks up an order
+#[tool]
 fn lookup_order(id: String) -> String {
     format!("{id} shipped")
 }
 
-#[tool(description = "refunds an order")]
+/// refunds an order
+#[tool]
 fn refund_order(_id: String) -> String {
     panic!("the guard should have paused this")
 }
@@ -164,7 +166,8 @@ async fn an_eval_can_be_spawned_and_runs_trials_at_once() {
     static RUNNING: AtomicUsize = AtomicUsize::new(0);
     static PEAK: AtomicUsize = AtomicUsize::new(0);
 
-    #[tool(description = "waits")]
+    /// waits
+    #[tool]
     async fn wait() -> String {
         let now = RUNNING.fetch_add(1, Ordering::SeqCst) + 1;
         PEAK.fetch_max(now, Ordering::SeqCst);

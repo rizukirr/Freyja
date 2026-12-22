@@ -11,7 +11,8 @@ use std::io::ErrorKind;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-#[tool(description = "adds two numbers together")]
+/// adds two numbers together
+#[tool]
 fn add(a: i64, b: i64) -> i64 {
     a + b
 }
