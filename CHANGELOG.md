@@ -2,7 +2,9 @@
 
 Notable changes per release. Freyja is pre-1.0, so a minor version may break.
 
-## Unreleased
+## 0.13.0 - 2026-12-22
+
+A `#[tool]` function's description now comes from its `///` doc comment. This breaks every tool that used `description = "..."`. The migration below is a one-line move per tool.
 
 ### Changed
 
