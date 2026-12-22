@@ -1,6 +1,6 @@
 ---
 name: freyja
-description: Build AI agents and LLM calls in Rust with the freyja crate. Use when a project depends on freyja, freyja-mcp or freyja-sqlx, or when the user wants a Rust agent, chatbot, tool calling, structured output, RAG, an MCP client or a multi-agent app on OpenAI, Anthropic, Gemini, Ollama or any OpenAI-compatible endpoint.
+description: Build AI agents and LLM calls in Rust with the freyja crate. Use when a project depends on freyja, freyja-mcp or freyja-sqlx, or when the user wants a Rust agent, chatbot, tool calling, structured output, RAG, an MCP client or server or a multi-agent app on OpenAI, Anthropic, Gemini, Ollama or any OpenAI-compatible endpoint.
 license: MIT
 compatibility: Requires Rust 1.88 or later. The examples use tokio.
 metadata:
@@ -37,7 +37,7 @@ Add these only when the code uses them:
 | Typed answers, or a struct as a tool argument | `cargo add serde --features derive` and `cargo add schemars@1` |
 | `json!` in tests | `cargo add serde_json` |
 | `Retry` with tokio's sleep | `cargo add tokio --features time` |
-| Tools from an MCP server | `cargo add freyja-mcp@0.11` |
+| Tools from an MCP server, or serving tools as one | `cargo add freyja-mcp@0.11` and, to serve, `cargo add tokio --features macros,rt-multi-thread` |
 | SQLite, Postgres or MySQL storage | `cargo add freyja-sqlx@0.11 --features sqlite` (or `postgres`, `mysql`, `pgvector`) and `cargo add sqlx@0.9 --features runtime-tokio`. Needs Rust 1.94 |
 
 ## Start here
@@ -253,7 +253,7 @@ async fn stream<S: Storage>(chat: &mut Conversation<S>, text: &str) -> Result<Ru
 ## Read more when the task needs it
 
 - [references/long-runs.md](references/long-runs.md): saving a chat, resuming after a crash, retries, a backup model, budgets, stopping a run, messages to a running agent, keeping long chats inside the context.
-- [references/data-and-agents.md](references/data-and-agents.md): retrieval (RAG), SQL storage, MCP servers, one agent as another's tool, teams.
+- [references/data-and-agents.md](references/data-and-agents.md): retrieval (RAG), SQL storage, MCP servers as tools or serving tools as one, one agent as another's tool, teams.
 - [references/testing.md](references/testing.md): tests with no key and no cost, recorded runs, evals.
 
 The full docs are listed for agents at https://rizukirr.github.io/freyja-web/llms.txt.

@@ -2,6 +2,12 @@
 
 Notable changes per release. Freyja is pre-1.0, so a minor version may break.
 
+## Unreleased
+
+### Added
+
+- `Mcp::server(name, version)` in freyja-mcp serves freyja tools, such as `#[tool]` functions, to any MCP client over stdio. Add tools with `.tool` or `.tools`, shared state with `.context`, then call `.serve_stdio()`, or `.serve(transport)` for any rmcp transport. A new `server` feature, on by default, carries it. See `mcp/examples/mcp_server.rs`.
+
 ## 0.11.0 - 2026-12-21
 
 A client is created through `Client` alone, with the key and every setting chained on it. This release breaks client setup code, and the table under Migrating maps each old call to its new form.

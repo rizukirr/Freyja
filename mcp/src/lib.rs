@@ -17,11 +17,33 @@
 //! # }
 //! ```
 //!
+//! [`Mcp::server`] goes the other way: it serves freyja tools, such as
+//! `#[tool]` functions, to any MCP client over stdio:
+//!
+//! ```no_run
+//! use freyja::tool;
+//! use freyja_mcp::Mcp;
+//!
+//! #[tool(description = "Adds two numbers")]
+//! fn add(a: i64, b: i64) -> i64 {
+//!     a + b
+//! }
+//!
+//! # async fn run() -> Result<(), freyja_mcp::McpError> {
+//! Mcp::server("calculator", "0.1.0").tool(add).serve_stdio().await
+//! # }
+//! ```
+//!
 //! MCP runs background tasks and child processes, so this crate needs tokio.
-//! The `stdio` and `http` features, both on by default, choose the
-//! transports.
+//! The `stdio` and `http` features choose the client transports, and
+//! `server` adds [`Mcp::server`]. All three are on by default.
 
 #![deny(missing_docs)]
+
+#[cfg(feature = "server")]
+mod server;
+#[cfg(feature = "server")]
+pub use server::McpServer;
 
 use freyja::{Context, Tool, ToolDefinition, ToolError, ToolFuture};
 use rmcp::ServiceExt;

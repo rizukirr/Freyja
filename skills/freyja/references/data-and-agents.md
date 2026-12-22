@@ -76,6 +76,27 @@ async fn with_mcp(client: Client) -> Result<Agent, Box<dyn std::error::Error>> {
 
 Guards, budgets and `Cancel` work on MCP tools too. Put a guard on the ones that write or delete.
 
+### Serving tools as an MCP server
+
+`Mcp::server` (freyja-mcp 0.12 and later) serves freyja tools to any MCP client, such as Claude Code, over stdio. The same `#[tool]` functions work in an agent and in the server.
+
+```rust,no_run
+use freyja::tool;
+use freyja_mcp::{Mcp, McpError};
+
+#[tool(description = "Adds two numbers")]
+fn add(a: i64, b: i64) -> i64 {
+    a + b
+}
+
+#[tokio::main]
+async fn main() -> Result<(), McpError> {
+    Mcp::server("calculator", "0.1.0").tool(add).serve_stdio().await
+}
+```
+
+`.tools(...)` takes `Arc<dyn Tool>` values, and `.context(cx)` gives every call the same `Context` an agent would. A tool's `Err` reaches the client as an error result its model can read. Nothing may print to stdout in a stdio server, because stdout carries the protocol. Log to stderr.
+
 ## Several agents
 
 Start with one agent. Add more only when one prompt or one set of tools no longer fits the job.
