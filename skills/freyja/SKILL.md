@@ -266,7 +266,7 @@ The full docs are listed for agents at https://rizukirr.github.io/freyja-web/llm
 
 | Mistake | Do this |
 |---|---|
-| `.tools([add, search])` | `.tool(add).tool(search)`. Each `#[tool]` has its own type. `.tools` is for `Vec<Arc<dyn Tool>>`, such as MCP tools |
+| `.tools([add, my_struct_tool])` | `.tools([add, search]).tool(my_struct_tool)`. An array holds `#[tool]` functions only. A type that implements `Tool` by hand goes in `.tool`, and MCP tools go in their own `.tools` call |
 | `.send(&text)` with a `String` | `.send(text.as_str())` or `.send(text)` |
 | Writing the tool-calling loop by hand | `Agent` already runs it |
 | Sending the same message again after an `Err` | If `chat.unfinished().await?` is true, call `chat.resume(...)`, so finished tools do not run twice |

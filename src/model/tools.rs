@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use std::fmt;
 use std::future::Future;
 use std::pin::Pin;
+use std::sync::Arc;
 
 use super::Usage;
 
@@ -122,6 +123,59 @@ pub trait Tool: Send + Sync {
     /// tokens are not counted.
     fn call_metered<'a>(&'a self, arguments: &'a str, cx: &'a Context) -> MeteredFuture<'a> {
         Box::pin(async move { (self.call(arguments, cx).await, None) })
+    }
+}
+
+/// What `#[tool]` turns a function into.
+///
+/// Every such function has this one type, so several fit in an array:
+/// `.tools([read, write])`.
+#[derive(Clone, Copy)]
+pub struct FnTool {
+    name: &'static str,
+    definition: fn() -> ToolDefinition,
+    call: for<'a> fn(&'a str, &'a Context) -> ToolFuture<'a>,
+}
+
+impl FnTool {
+    /// Called by the code `#[tool]` generates.
+    #[doc(hidden)]
+    pub const fn new(
+        name: &'static str,
+        definition: fn() -> ToolDefinition,
+        call: for<'a> fn(&'a str, &'a Context) -> ToolFuture<'a>,
+    ) -> Self {
+        Self {
+            name,
+            definition,
+            call,
+        }
+    }
+}
+
+impl Tool for FnTool {
+    fn name(&self) -> &str {
+        self.name
+    }
+
+    fn definition(&self) -> ToolDefinition {
+        (self.definition)()
+    }
+
+    fn call<'a>(&'a self, arguments: &'a str, cx: &'a Context) -> ToolFuture<'a> {
+        (self.call)(arguments, cx)
+    }
+}
+
+impl fmt::Debug for FnTool {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.debug_tuple("FnTool").field(&self.name).finish()
+    }
+}
+
+impl From<FnTool> for Arc<dyn Tool> {
+    fn from(tool: FnTool) -> Self {
+        Arc::new(tool)
     }
 }
 
