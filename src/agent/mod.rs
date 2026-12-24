@@ -287,12 +287,13 @@ impl Agent {
         self
     }
 
-    /// Adds tools whose types are already erased, as a runtime source hands them over.
+    /// Adds several tools: `#[tool]` functions, as in `.tools([read, write])`, or
+    /// `Arc<dyn Tool>` values, as a runtime source hands them over.
     ///
     /// Each replaces any already registered under the same name.
-    pub fn tools(mut self, tools: impl IntoIterator<Item = Arc<dyn Tool>>) -> Self {
+    pub fn tools(mut self, tools: impl IntoIterator<Item = impl Into<Arc<dyn Tool>>>) -> Self {
         for tool in tools {
-            self.insert(tool);
+            self.insert(tool.into());
         }
         self
     }

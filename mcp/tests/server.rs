@@ -117,6 +117,16 @@ async fn a_later_tool_replaces_one_of_the_same_name() {
 }
 
 #[tokio::test]
+async fn an_array_of_tool_functions_is_served() {
+    let mcp = connect(Mcp::server("calc", "0.1.0").tools([add, broken, whoami])).await;
+
+    let tools = mcp.tools().await.unwrap();
+    let mut names: Vec<&str> = tools.iter().map(|tool| tool.name()).collect();
+    names.sort_unstable();
+    assert_eq!(names, ["add", "broken", "whoami"]);
+}
+
+#[tokio::test]
 async fn a_tool_the_server_lacks_is_an_error_not_a_hang() {
     use rmcp::ServiceExt;
     use rmcp::model::CallToolRequestParams;

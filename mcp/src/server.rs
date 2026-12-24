@@ -57,11 +57,12 @@ impl McpServer {
         self.tools([Arc::new(tool) as Arc<dyn Tool>])
     }
 
-    /// Adds tools whose types are already erased, such as another server's
-    /// from [`Mcp::tools`]. Each replaces any already added under the same
-    /// name.
-    pub fn tools(mut self, tools: impl IntoIterator<Item = Arc<dyn Tool>>) -> Self {
+    /// Adds several tools: `#[tool]` functions, as in `.tools([read, write])`,
+    /// or another server's from [`Mcp::tools`]. Each replaces any already
+    /// added under the same name.
+    pub fn tools(mut self, tools: impl IntoIterator<Item = impl Into<Arc<dyn Tool>>>) -> Self {
         for tool in tools {
+            let tool: Arc<dyn Tool> = tool.into();
             let listing = describe(tool.definition());
             self.tools
                 .retain(|(existing, _)| existing.name() != tool.name());

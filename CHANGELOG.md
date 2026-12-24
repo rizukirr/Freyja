@@ -2,6 +2,18 @@
 
 Notable changes per release. Freyja is pre-1.0, so a minor version may break.
 
+## Unreleased
+
+Several `#[tool]` functions can now be added in one call: `.tools([read, write, execute])`.
+
+### Added
+
+- `FnTool`, the one type every `#[tool]` function now has, which is what lets them share an array. How a tool is written does not change.
+
+### Changed
+
+- **Breaking: `Agent::tools` and `McpServer::tools` accept anything that turns into an `Arc<dyn Tool>`.** Lists of `Arc<dyn Tool>`, such as `mcp.tools().await?`, work as before. A call that relied on the signature to name the item type, such as `.tools([])` or `.tools(iter.collect::<Vec<_>>())` over untyped `Arc::new(tool)` values, now has to name it: `Vec<Arc<dyn Tool>>`.
+
 ## 0.13.0 - 2026-12-22
 
 A `#[tool]` function's description now comes from its `///` doc comment. This breaks every tool that used `description = "..."`. The migration below is a one-line move per tool.

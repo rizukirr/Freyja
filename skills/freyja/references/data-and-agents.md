@@ -96,7 +96,7 @@ async fn main() -> Result<(), McpError> {
 }
 ```
 
-`.tools(...)` takes `Arc<dyn Tool>` values, and `.context(cx)` gives every call the same `Context` an agent would. A tool's `Err` reaches the client as an error result its model can read. Nothing may print to stdout in a stdio server, because stdout carries the protocol. Log to stderr.
+`.tools(...)` takes an array of `#[tool]` functions, as in `.tools([add, search])`, or `Arc<dyn Tool>` values, and `.context(cx)` gives every call the same `Context` an agent would. A tool's `Err` reaches the client as an error result its model can read. Nothing may print to stdout in a stdio server, because stdout carries the protocol. Log to stderr.
 
 ## Several agents
 

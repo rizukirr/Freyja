@@ -131,9 +131,10 @@ pub use memory::{
     TokenCounter, Window, window_by_groups, window_by_tokens,
 };
 pub use model::{
-    Context, EmbedRequest, Embeddings, GenerateRequest, GenerateResponse, InputContent, Message,
-    MeteredFuture, OutputContent, ReasoningEffort, ResponseFormat, ResponseStatus, Role, Tool,
-    ToolChoice, ToolDefinition, ToolError, ToolFuture, Usage, cosine_similarity, strict_schema,
+    Context, EmbedRequest, Embeddings, FnTool, GenerateRequest, GenerateResponse, InputContent,
+    Message, MeteredFuture, OutputContent, ReasoningEffort, ResponseFormat, ResponseStatus, Role,
+    Tool, ToolChoice, ToolDefinition, ToolError, ToolFuture, Usage, cosine_similarity,
+    strict_schema,
 };
 pub use retrieval::{
     Document, EmbedFuture, Embedder, Hit, InMemoryVectors, Index, IndexTool, VectorStore, keywords,

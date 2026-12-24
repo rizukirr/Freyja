@@ -93,7 +93,7 @@ pub(crate) fn expand(attributes: TokenStream, input: TokenStream) -> Result<Toke
     let implementation_name = format_ident!("__freyja_tool_{name}");
     let arguments_name = format_ident!("__Freyja{}Arguments", pascal_case(&name));
     let definition_name = format_ident!("__freyja_tool_{name}_definition");
-    let type_name = format_ident!("__freyja_tool_{name}_type");
+    let call_name = format_ident!("__freyja_tool_{name}_call");
     let strict = attributes.strict;
 
     function.sig.ident = implementation_name.clone();
@@ -164,37 +164,23 @@ pub(crate) fn expand(attributes: TokenStream, input: TokenStream) -> Result<Toke
                 .strict(#strict)
         }
 
-        #[doc(hidden)]
-        #[allow(non_camel_case_types)]
-        #visibility struct #type_name;
-
-        impl ::freyja::Tool for #type_name {
-            fn name(&self) -> &str {
-                stringify!(#name)
-            }
-
-            fn definition(&self) -> ::freyja::ToolDefinition {
-                #definition_name()
-            }
-
-            fn call<'__freyja>(
-                &'__freyja self,
-                arguments: &'__freyja str,
-                #context_binding,
-            ) -> ::freyja::ToolFuture<'__freyja> {
-                let parsed =
-                    ::freyja::__private::serde_json::from_str::<#arguments_name>(arguments);
-                ::std::boxed::Box::pin(async move {
-                    let #arguments_name { #( #destructured_names, )* } =
-                        parsed.map_err(::freyja::ToolError::Arguments)?;
-                    #executor_body
-                })
-            }
+        fn #call_name<'__freyja>(
+            arguments: &'__freyja str,
+            #context_binding,
+        ) -> ::freyja::ToolFuture<'__freyja> {
+            let parsed =
+                ::freyja::__private::serde_json::from_str::<#arguments_name>(arguments);
+            ::std::boxed::Box::pin(async move {
+                let #arguments_name { #( #destructured_names, )* } =
+                    parsed.map_err(::freyja::ToolError::Arguments)?;
+                #executor_body
+            })
         }
 
         #( #docs )*
         #[allow(non_upper_case_globals)]
-        #visibility const #name: #type_name = #type_name;
+        #visibility const #name: ::freyja::FnTool =
+            ::freyja::FnTool::new(stringify!(#name), #definition_name, #call_name);
     })
 }
 
@@ -411,7 +397,7 @@ mod tests {
             ),
         )
         .expect("async function expands");
-        assert!(output.to_string().contains("impl :: freyja :: Tool"));
+        assert!(output.to_string().contains(":: freyja :: FnTool :: new"));
         syn::parse2::<syn::File>(output).expect("expansion is valid Rust");
     }
 
