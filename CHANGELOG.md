@@ -2,7 +2,7 @@
 
 Notable changes per release. Freyja is pre-1.0, so a minor version may break.
 
-## Unreleased
+## 0.14.0 - 2026-12-24
 
 Several `#[tool]` functions can now be added in one call: `.tools([read, write, execute])`.
 

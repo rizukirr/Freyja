@@ -4,7 +4,7 @@ description: Build AI agents and LLM calls in Rust with the freyja crate. Use wh
 license: MIT
 compatibility: Requires Rust 1.88 or later. The examples use tokio.
 metadata:
-  version: "0.13"
+  version: "0.14"
   repository: https://github.com/rizukirr/Freyja
 ---
 
@@ -12,7 +12,7 @@ metadata:
 
 Freyja is a Rust library for LLM calls and AI agents. You write one `Agent`, and it runs on any provider.
 
-This skill describes freyja 0.13. The API changes between minor versions, so check the version in `Cargo.lock` first. If it is not 0.13, read `https://docs.rs/freyja/<version>` and the [changelog](https://github.com/rizukirr/Freyja/blob/main/CHANGELOG.md) before using a name from here. Never guess a method name. If one is not in this skill, look it up in the docs.
+This skill describes freyja 0.14. The API changes between minor versions, so check the version in `Cargo.lock` first. If it is not 0.14, read `https://docs.rs/freyja/<version>` and the [changelog](https://github.com/rizukirr/Freyja/blob/main/CHANGELOG.md) before using a name from here. Never guess a method name. If one is not in this skill, look it up in the docs.
 
 ## Rules for the code you write
 
@@ -26,7 +26,7 @@ Read [references/best-practices.md](references/best-practices.md) before you cre
 ## Set up
 
 ```bash
-cargo add freyja@0.13
+cargo add freyja@0.14
 cargo add tokio --features macros,rt-multi-thread
 ```
 
@@ -37,8 +37,8 @@ Add these only when the code uses them:
 | Typed answers, or a struct as a tool argument | `cargo add serde --features derive` and `cargo add schemars@1` |
 | `json!` in tests | `cargo add serde_json` |
 | `Retry` with tokio's sleep | `cargo add tokio --features time` |
-| Tools from an MCP server, or serving tools as one | `cargo add freyja-mcp@0.13` and, to serve, `cargo add tokio --features macros,rt-multi-thread` |
-| SQLite, Postgres or MySQL storage | `cargo add freyja-sqlx@0.13 --features sqlite` (or `postgres`, `mysql`, `pgvector`) and `cargo add sqlx@0.9 --features runtime-tokio`. Needs Rust 1.94 |
+| Tools from an MCP server, or serving tools as one | `cargo add freyja-mcp@0.14` and, to serve, `cargo add tokio --features macros,rt-multi-thread` |
+| SQLite, Postgres or MySQL storage | `cargo add freyja-sqlx@0.14 --features sqlite` (or `postgres`, `mysql`, `pgvector`) and `cargo add sqlx@0.9 --features runtime-tokio`. Needs Rust 1.94 |
 
 ## Start here
 
@@ -116,7 +116,7 @@ A preset client reads its variable once, when it is built, and `.api_key(key)` o
 - Argument types need `Deserialize` and `JsonSchema`. Return types need `Serialize`. A `String` is sent as plain text.
 - Pass what a tool needs at run time, such as a user id or a database pool, through `Context`. The model never sees it, so it cannot make up another user's id. Values are found by type, so wrap them in your own types.
 - Put `.context(&cx)` on every `ask`, `send` and `resume` whose tools read it. It is not remembered between calls, and a tool that requires a missing value returns an error.
-- For a tool whose name or schema is only known at run time, implement the [`Tool` trait](https://docs.rs/freyja/0.13/freyja/trait.Tool.html) on a struct. There is no closure constructor.
+- For a tool whose name or schema is only known at run time, implement the [`Tool` trait](https://docs.rs/freyja/0.14/freyja/trait.Tool.html) on a struct. There is no closure constructor.
 
 ```rust,no_run
 use freyja::{Agent, Context, Error, ToolError, tool};
