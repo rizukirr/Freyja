@@ -251,13 +251,14 @@ impl<S: Storage> Conversation<S> {
                 .load()
                 .await
                 .map_err(|error| self.agent.storage_error(format!("storage load: {error}")))?;
-            let mut history = self.recall(stored).await?;
+            let (mut history, loaded) = self.recall(stored).await?;
             super::repair::repair(&mut history);
             let steps = Steps {
                 storage: &mut self.storage,
                 cache: &mut self.cache,
                 unsaved: Vec::new(),
                 inbox: &self.inbox,
+                loaded,
             };
             run = Agent::spanned(self.agent.run_inner(
                 history,
@@ -650,7 +651,7 @@ impl<S: Storage> Conversation<S> {
                 .await
                 .map_err(|error| self.agent.storage_error(format!("storage load: {error}")))?;
             let asked = asked(&stored);
-            let mut history = self.recall(stored).await?;
+            let (mut history, loaded) = self.recall(stored).await?;
             keep_asked(&mut history, &asked);
             super::repair::repair(&mut history);
             let steps = Steps {
@@ -658,6 +659,7 @@ impl<S: Storage> Conversation<S> {
                 cache: &mut self.cache,
                 unsaved: Vec::new(),
                 inbox: &self.inbox,
+                loaded,
             };
             self.agent
                 .run_inner(history, steps, cx, sink.as_deref_mut(), usage, resumed)
@@ -667,9 +669,15 @@ impl<S: Storage> Conversation<S> {
         self.hand_off(first, active, cx, sink).await
     }
 
-    /// What the model sees of `stored`, after the agent's memory.
-    async fn recall(&mut self, stored: Vec<Message>) -> Result<Vec<Message>, Error> {
-        match self.agent.memory_handle() {
+    /// What the model sees of `stored`, after the agent's memory, and the
+    /// skills it loaded anywhere in `stored`.
+    async fn recall(
+        &mut self,
+        stored: Vec<Message>,
+    ) -> Result<(Vec<Message>, Vec<super::skill::Loaded>), Error> {
+        let mut loaded = Vec::new();
+        super::skill::note(&self.agent.skills, &stored, &mut loaded);
+        let history = match self.agent.memory_handle() {
             Some(memory) => {
                 let mut state = crate::State::cached(&mut self.storage, &mut self.cache);
                 memory
@@ -678,7 +686,8 @@ impl<S: Storage> Conversation<S> {
                     .map_err(|error| self.agent.storage_error(format!("memory: {error}")))
             }
             None => Ok(stored),
-        }
+        }?;
+        Ok((history, loaded))
     }
 
     /// [`Conversation::run`] with a builder's options.
@@ -706,7 +715,7 @@ impl<S: Storage> Conversation<S> {
 
         let active = self.activate(&stored);
         let calls_wait = !unanswered(&stored).is_empty();
-        let mut history = self.recall(stored).await?;
+        let (mut history, loaded) = self.recall(stored).await?;
 
         // What waited since the last run goes first, saved on its own so a
         // failed first request still stores nothing of `turn`. Not while calls
@@ -798,6 +807,7 @@ impl<S: Storage> Conversation<S> {
             cache: &mut self.cache,
             unsaved: vec![turn],
             inbox: &self.inbox,
+            loaded,
         };
         let run = self
             .agent

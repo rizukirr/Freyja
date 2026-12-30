@@ -331,6 +331,14 @@ impl Agent {
     /// - A file over 256 KiB, or with characters a reviewer would not see, is
     ///   refused.
     ///
+    /// A skill the model has read stays whole for the rest of the
+    /// conversation. The tool output limits never cut it, and once a
+    /// [`crate::Memory`] or [`Agent::summarize_at`] leaves it out, its
+    /// instructions are sent after the system instruction instead. Its tokens
+    /// therefore count on every later request, on top of a window's budget,
+    /// though a provider's prompt cache makes them cheap. This needs a storage
+    /// that keeps the message that loaded the skill.
+    ///
     /// `SKILL.md` is read here, once. Any other file is read when the model
     /// asks for it, with a blocking `std::fs` call, so keep the folder
     /// read-only where the app runs. A relative path starts at the directory
@@ -511,7 +519,8 @@ impl Agent {
     /// how many bytes are missing, so one large result cannot fill the
     /// context. The note comes on top of `bytes`, and an output it would make
     /// no shorter is sent whole. English text runs at about four bytes a
-    /// token. Unset, every output is sent whole.
+    /// token. Unset, every output is sent whole, and what [`Agent::skill`]'s
+    /// tool returns always is.
     ///
     /// Only what the model sees is shortened. Storage, [`crate::Hook`]s that
     /// watch tools and [`AgentEvent::ToolResult`] get the whole output, and a

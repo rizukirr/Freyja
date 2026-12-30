@@ -250,7 +250,7 @@ fn build(client: Client) -> std::io::Result<Agent> {
 }
 ```
 
-The model sees each name and description, and reads the rest through one tool, `read_skill`. Allow that name in the guard. A skill instructs the model and Freyja cannot tell whether it is safe, so follow the review steps in [references/best-practices.md](references/best-practices.md#skills) before you add one.
+The model sees each name and description, and reads the rest through one tool, `read_skill`. Allow that name in the guard. A skill it has read stays whole for the rest of the conversation, also under output limits, a window or a summary, so keep `SKILL.md` short. A skill instructs the model and Freyja cannot tell whether it is safe, so follow the review steps in [references/best-practices.md](references/best-practices.md#skills) before you add one.
 
 ## Stream the answer
 

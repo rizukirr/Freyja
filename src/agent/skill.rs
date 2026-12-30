@@ -1,8 +1,9 @@
 //! Skill folders the app names, offered to the model through one tool.
 
-use crate::{Context, Tool, ToolDefinition, ToolError, ToolFuture};
+use crate::{Context, InputContent, Message, Role, Tool, ToolDefinition, ToolError, ToolFuture};
 use serde::Deserialize;
 use serde_json::json;
+use std::collections::HashMap;
 use std::fs::File;
 use std::io::{Error, ErrorKind, Read, Result};
 use std::path::{Component, Path, PathBuf};
@@ -39,6 +40,99 @@ impl Skill {
             root,
         })
     }
+
+    /// How [`Skill::text`] starts. Tells a loaded skill from a refused or
+    /// failed read, whose output starts with `denied:` or `error:`.
+    fn opening(&self) -> String {
+        format!("<skill name=\"{}\">\n", self.name)
+    }
+
+    /// The instructions as the model reads them.
+    fn text(&self) -> String {
+        format!("{}{}\n</skill>", self.opening(), self.body)
+    }
+}
+
+/// A skill the model has read, and the call that first read it.
+pub(crate) struct Loaded {
+    skill: Arc<Skill>,
+    call_id: String,
+}
+
+/// Every `read_skill` result in `messages`: the index of its message, its call
+/// id and its output.
+pub(crate) fn results(messages: &[Message]) -> Vec<(usize, &str, &str)> {
+    // The latest call under an id is the one a result answers, since some
+    // servers use an id again on a later turn.
+    let mut calls: HashMap<&str, bool> = HashMap::new();
+    let mut found = Vec::new();
+    for (index, message) in messages.iter().enumerate() {
+        for part in message.content.iter() {
+            match part {
+                InputContent::ToolCall { id, name, .. } => {
+                    calls.insert(id, name == TOOL_NAME);
+                }
+                InputContent::ToolResult { call_id, output }
+                    if calls.get(call_id.as_str()) == Some(&true) =>
+                {
+                    found.push((index, call_id.as_str(), output.as_str()));
+                }
+                _ => {}
+            }
+        }
+    }
+    found
+}
+
+/// Adds each of `skills` that `messages` loads and `loaded` does not hold yet,
+/// in the order they were read.
+pub(crate) fn note(skills: &[Arc<Skill>], messages: &[Message], loaded: &mut Vec<Loaded>) {
+    if skills.is_empty() {
+        return;
+    }
+    for (_, call_id, output) in results(messages) {
+        let read = skills
+            .iter()
+            .find(|skill| output.starts_with(&skill.opening()));
+        if let Some(skill) = read
+            && !loaded.iter().any(|old| old.skill.name == skill.name)
+        {
+            loaded.push(Loaded {
+                skill: skill.clone(),
+                call_id: call_id.to_string(),
+            });
+        }
+    }
+}
+
+/// The `loaded` skills whose first read is gone from `sent`, as messages that
+/// go after the system instruction.
+///
+/// Older messages go first and stay gone, so a skill that moved here stays
+/// here, in the same order, which keeps the start of the prompt the same for
+/// the provider's cache.
+pub(crate) fn dropped(loaded: &[Loaded], sent: &[Message]) -> Vec<Message> {
+    if loaded.is_empty() {
+        return Vec::new();
+    }
+    let present = results(sent);
+    loaded
+        .iter()
+        .filter(|old| {
+            !present.iter().any(|(_, call_id, output)| {
+                *call_id == old.call_id && output.starts_with(&old.skill.opening())
+            })
+        })
+        .map(|old| {
+            Message::text(
+                Role::System,
+                format!(
+                    "You read this skill earlier in the conversation. It still applies.\n\n{}",
+                    old.skill.text()
+                ),
+            )
+        })
+        .collect()
 }
 
 /// Reads a skill, or a file in its folder, when the model asks.
@@ -96,7 +190,7 @@ impl Tool for ReadSkill {
                     ToolError::Execution(format!("no skill named {}", arguments.skill))
                 })?;
             match arguments.file.as_deref() {
-                None | Some("" | "SKILL.md") => Ok(skill.body.clone()),
+                None | Some("" | "SKILL.md") => Ok(skill.text()),
                 Some(file) => read_inside(&skill.root, file)
                     .map_err(|error| ToolError::Execution(format!("{file}: {error}"))),
             }

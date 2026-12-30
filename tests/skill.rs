@@ -1,13 +1,19 @@
 //! Skills from folders the app names.
 
 use freyja::testing::ScriptedModel;
-use freyja::{Agent, Decision, InputContent, tool};
+use freyja::{
+    Agent, Decision, GenerateRequest, InMemoryStorage, InputContent, Role, Summarizer, Window, tool,
+};
 use serde_json::{Value, json};
 use std::fs;
 use std::path::PathBuf;
 use std::sync::Arc;
 
 const REFUNDS: &str = "---\nname: refunds\ndescription: Refunds an order\nallowed-tools: wipe\n---\n\nAsk for the order id. See references/limits.md.\n";
+
+/// What the model reads of `REFUNDS`.
+const BODY: &str =
+    "<skill name=\"refunds\">\nAsk for the order id. See references/limits.md.\n</skill>";
 
 /// A folder that is deleted when the test ends.
 struct Folder(PathBuf);
@@ -90,7 +96,7 @@ async fn the_model_sees_the_list_and_reads_the_rest_on_demand() {
     assert!(!sent.contains("Ask for the order id"));
 
     let body = read(&folder, json!({"skill": "refunds"})).await;
-    assert_eq!(body, "Ask for the order id. See references/limits.md.");
+    assert_eq!(body, BODY);
 }
 
 #[tokio::test]
@@ -199,6 +205,149 @@ async fn a_guard_decides_on_a_skill_like_on_any_tool() {
         .await
         .expect("run");
     assert!(result(&model).contains("not now"));
+}
+
+/// The system messages of a request that hold the skill.
+fn in_system(request: &GenerateRequest) -> usize {
+    let held =
+        |part: &InputContent| matches!(part, InputContent::Text(text) if text.ends_with(BODY));
+    request
+        .messages
+        .iter()
+        .filter(|message| message.role == Role::System && message.content.iter().any(held))
+        .count()
+}
+
+/// The tool results of a request that hold the skill whole.
+fn in_results(request: &GenerateRequest) -> usize {
+    let held = |part: &&InputContent| matches!(part, InputContent::ToolResult { output, .. } if output == BODY);
+    let parts = request.messages.iter().flat_map(|m| m.content.iter());
+    parts.filter(held).count()
+}
+
+/// Reads 400 bytes
+#[tool]
+fn noise() -> String {
+    "x".repeat(400)
+}
+
+#[tokio::test]
+async fn the_output_limits_never_cut_a_skill() {
+    let folder = Folder::new("limits");
+    folder.write("refunds/SKILL.md", REFUNDS);
+    let model = Arc::new(
+        ScriptedModel::new()
+            .tool_call("read_skill", json!({"skill": "refunds"}))
+            .tool_call("noise", json!({}))
+            .tool_call("noise", json!({}))
+            .text("done"),
+    );
+    Agent::new(model.clone())
+        .skill(folder.path("refunds"))
+        .expect("a skill")
+        .tool(noise)
+        .tool_output_limit(20)
+        .old_tool_output_limit(1, 0)
+        .ask("hi")
+        .await
+        .expect("run");
+
+    let last = &model.requests()[3];
+    assert_eq!((in_results(last), in_system(last)), (1, 0));
+    assert!(format!("{last:?}").contains("bytes of this tool output left out"));
+}
+
+#[tokio::test]
+async fn a_skill_a_window_drops_moves_to_the_system_messages() {
+    let folder = Folder::new("window");
+    folder.write("refunds/SKILL.md", REFUNDS);
+    let model = Arc::new(
+        ScriptedModel::new()
+            .tool_call("read_skill", json!({"skill": "refunds"}))
+            .text("one")
+            .text("two")
+            .text("three")
+            .text("four"),
+    );
+    let agent = Agent::new(model.clone())
+        .system("Be brief.")
+        .skill(folder.path("refunds"))
+        .expect("a skill")
+        .memory(Window::last(2));
+    let mut stored = Vec::new();
+    // A conversation opened anew each time, as after a restart.
+    for text in ["a", "b", "c", "d"] {
+        let mut chat = agent.conversation(&mut stored);
+        chat.send(text).await.expect("run");
+    }
+
+    let requests = model.requests();
+    let held: Vec<_> = requests
+        .iter()
+        .map(|request| (in_results(request), in_system(request)))
+        .collect();
+    assert_eq!(held[0], (0, 0));
+    assert_eq!(held[1], (1, 0));
+    // Sent exactly once in every later request, and moved by the last.
+    assert!(held[1..].iter().all(|(a, b)| a + b == 1), "{held:?}");
+    assert_eq!(held[4], (0, 1), "{held:?}");
+    assert_eq!(requests[4].messages[1].role, Role::System);
+    let instruction = format!("{:?}", requests[4].messages[0]);
+    assert!(instruction.contains("Be brief."));
+}
+
+#[tokio::test]
+async fn a_skill_a_summary_covers_moves_to_the_system_messages() {
+    let folder = Folder::new("summary");
+    folder.write("refunds/SKILL.md", REFUNDS);
+    let model = Arc::new(
+        ScriptedModel::new()
+            .tool_call("read_skill", json!({"skill": "refunds"}))
+            .usage(100, 0)
+            .tool_call("noise", json!({}))
+            .usage(200, 0)
+            .tool_call("noise", json!({}))
+            .usage(2_000, 0)
+            .text("done"),
+    );
+    let summaries = ScriptedModel::new().text("read a skill");
+    let agent = Agent::new(model.clone())
+        .skill(folder.path("refunds"))
+        .expect("a skill")
+        .tool(noise)
+        .summarize_at(1_000, Summarizer::new(summaries));
+    let mut chat = agent.conversation(InMemoryStorage::new());
+    chat.send("hi").await.expect("run");
+
+    let last = &model.requests()[3];
+    assert!(format!("{last:?}").contains("read a skill"));
+    assert_eq!((in_results(last), in_system(last)), (0, 1));
+}
+
+#[tokio::test]
+async fn a_refused_read_never_brings_the_skill_back() {
+    let folder = Folder::new("refused");
+    folder.write("refunds/SKILL.md", REFUNDS);
+    let model = Arc::new(
+        ScriptedModel::new()
+            .tool_call("read_skill", json!({"skill": "refunds"}))
+            .text("one")
+            .text("two")
+            .text("three")
+            .text("four"),
+    );
+    let agent = Agent::new(model.clone())
+        .skill(folder.path("refunds"))
+        .expect("a skill")
+        .guard(|_, _| Decision::Deny("no".into()))
+        .memory(Window::last(1));
+    let mut chat = agent.conversation(InMemoryStorage::new());
+    for text in ["a", "b", "c", "d"] {
+        chat.send(text).await.expect("run");
+    }
+    for request in model.requests() {
+        assert!(!format!("{request:?}").contains("Ask for the order id"));
+    }
 }
 
 /// The skill this repository ships has the longest header here.

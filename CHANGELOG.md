@@ -6,7 +6,11 @@ Notable changes per release. Freyja is pre-1.0, so a minor version may break.
 
 ### Added
 
-- `Agent::skill` and `Agent::skills` add [Agent Skills](https://agentskills.io) from folders you name: `.skill("skills/refunds")?`. The model sees each name and description, and reads the rest through one tool, `read_skill`. Nothing is searched for or run. Read a skill before you add it, because Freyja cannot tell whether its instructions are safe.
+- `Agent::skill` and `Agent::skills` add [Agent Skills](https://agentskills.io) from folders you name: `.skill("skills/refunds")?`. The model sees each name and description, and reads the rest through one tool, `read_skill`. Nothing is searched for or run. Read a skill before you add it, because Freyja cannot tell whether its instructions are safe. A skill the model has read is never cut by a tool output limit, and stays in the prompt when a window or a summary drops the message that loaded it.
+
+### Changed
+
+- Anthropic requests mark the end of the system prompt for caching as well as the end of the request, so the system prompt and the tools are still read from the cache after a window drops older messages. With `prompt_cache` on, `system` is sent as a list of one text block. `prompt_cache(false)` still sends plain text and no marks.
 
 ## 0.14.0 - 2026-12-24
 
