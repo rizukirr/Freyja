@@ -21,8 +21,11 @@ pub struct Request<'a> {
     model: String,
     max_tokens: u32,
     messages: Vec<MessageWire<'a>>,
+    /// One text, or one block of it with a cache mark of its own. The mark on
+    /// the whole request moves with the last message, so once a window drops
+    /// older messages nothing it cached matches. This one still does.
     #[serde(skip_serializing_if = "Option::is_none")]
-    system: Option<String>,
+    system: Option<Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
     temperature: Option<f32>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -284,7 +287,17 @@ impl<'a> Request<'a> {
             model: config.model_for(value)?,
             max_tokens: value.max_tokens.unwrap_or(DEFAULT_MAX_TOKENS),
             messages,
-            system: (!system.is_empty()).then(|| system.join("\n\n")),
+            system: (!system.is_empty()).then(|| {
+                let text = system.join("\n\n");
+                match config.prompt_cache {
+                    true => serde_json::json!([{
+                        "type": "text",
+                        "text": text,
+                        "cache_control": {"type": "ephemeral"}
+                    }]),
+                    false => Value::String(text),
+                }
+            }),
             temperature: value.temperature,
             top_p: value.top_p,
             thinking,
@@ -400,8 +413,14 @@ mod tests {
 
     #[test]
     fn the_prompt_is_cached_unless_turned_off() {
-        let request = GenerateRequest::new().message(Message::text(Role::User, "hi"));
+        let request = GenerateRequest::new()
+            .message(Message::text(Role::System, "Be concise"))
+            .message(Message::text(Role::User, "hi"));
         let on = serde_json::to_value(Request::build(&request, &config()).unwrap()).unwrap();
+        assert_eq!(
+            on["system"][0]["cache_control"],
+            serde_json::json!({"type": "ephemeral"})
+        );
         assert_eq!(
             on["cache_control"],
             serde_json::json!({"type": "ephemeral"})
@@ -410,6 +429,7 @@ mod tests {
         let off_config = config().prompt_cache(false);
         let off = serde_json::to_value(Request::build(&request, &off_config).unwrap()).unwrap();
         assert!(off.get("cache_control").is_none());
+        assert_eq!(off["system"], "Be concise");
     }
 
     #[test]
@@ -487,7 +507,7 @@ mod tests {
         let json = serde_json::to_value(Request::build(&request, &config()).unwrap()).unwrap();
 
         assert_eq!(json["model"], "claude-opus-5");
-        assert_eq!(json["system"], "Be concise");
+        assert_eq!(json["system"][0]["text"], "Be concise");
         assert_eq!(json["max_tokens"], 42);
         assert_eq!(json["messages"][0]["role"], "user");
         assert_eq!(json["messages"][0]["content"][0]["type"], "text");

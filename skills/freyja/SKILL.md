@@ -238,6 +238,20 @@ async fn send<S: Storage>(chat: &mut Conversation<S>, text: &str) -> Result<Run,
 
 A pause needs a conversation. `ask` keeps no history to resume. Approval is not a sandbox: an allowed command runs with the program's own permissions.
 
+## Give the agent skills
+
+`Agent::skill` is newer than 0.14.0, so check that the version in `Cargo.lock` has it. It takes a folder with a `SKILL.md`, and reads it right away, so it returns a `Result`:
+
+```rust,no_run
+use freyja::{Agent, Client};
+
+fn build(client: Client) -> std::io::Result<Agent> {
+    Agent::new(client).skills(["skills/refunds", "skills/returns"])
+}
+```
+
+The model sees each name and description, and reads the rest through one tool, `read_skill`. Allow that name in the guard. A skill it has read stays whole for the rest of the conversation, also under output limits, a window or a summary, so keep `SKILL.md` short. A skill instructs the model and Freyja cannot tell whether it is safe, so follow the review steps in [references/best-practices.md](references/best-practices.md#skills) before you add one.
+
 ## Stream the answer
 
 ```rust,no_run
@@ -271,6 +285,7 @@ The full docs are listed for agents at https://rizukirr.github.io/freyja-web/llm
 | Writing the tool-calling loop by hand | `Agent` already runs it |
 | Sending the same message again after an `Err` | If `chat.unfinished().await?` is true, call `chat.resume(...)`, so finished tools do not run twice |
 | `Agent::model("...")` together with `Fallback` | Set `default_model` on each client, because both get the same request |
+| Writing a tool that reads `SKILL.md` files | `.skill("skills/refunds")?` |
 | Storing API keys or user ids in the system prompt | Keys in the environment, user ids in `Context` |
 | Calling a real model in unit tests | `ScriptedModel`, see the testing reference |
 

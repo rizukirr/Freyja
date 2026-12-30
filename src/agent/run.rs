@@ -1,3 +1,4 @@
+use super::skill::{self, Loaded};
 use super::summary::{self, Summary};
 use super::{Agent, AgentEvent, Budget, Cancel, Cost, Decision, Inbox, Run, StopReason, ToolCall};
 use crate::{
@@ -48,6 +49,8 @@ pub(crate) struct Steps<'s> {
     pub(crate) unsaved: Vec<Message>,
     /// What the caller sends while the run goes on.
     pub(crate) inbox: &'s Inbox,
+    /// The skills loaded so far, also by messages the agent's memory left out.
+    pub(crate) loaded: Vec<Loaded>,
 }
 
 impl Agent {
@@ -224,7 +227,9 @@ impl Agent {
     ///
     /// Each request holds `transcript` with its tool output shortened to the
     /// agent's limits, and its older steps replaced by a summary once the
-    /// agent made one. `steps` saves every step whole.
+    /// agent made one. A skill the model read is never shortened, and goes
+    /// after the system instruction once its result is no longer sent. `steps`
+    /// saves every step whole.
     ///
     /// `cx` is handed to every tool call and is never sent to the model.
     ///
@@ -287,8 +292,15 @@ impl Agent {
             // Built anew from the whole transcript for every request. A message
             // shares its content, so this copies pointers, and text only where
             // an output is shortened.
-            let visible = super::shorten::visible(&transcript, self.output_limits);
+            let visible =
+                super::shorten::visible(&transcript, self.output_limits, !self.skills.is_empty());
+            skill::note(&self.skills, &transcript, &mut steps.loaded);
             let covers = self.summarize.as_ref().and_then(|setting| {
+                let mut system = system.clone();
+                if !steps.loaded.is_empty() {
+                    let sent = summary::condensed(visible.clone(), summary.as_ref());
+                    system.extend(skill::dropped(&steps.loaded, &sent));
+                }
                 summary::cut(
                     &system,
                     &visible,
@@ -311,9 +323,11 @@ impl Agent {
                 }
             }
             request.messages = system.clone();
+            let sent = summary::condensed(visible, summary.as_ref());
             request
                 .messages
-                .extend(summary::condensed(visible, summary.as_ref()));
+                .extend(skill::dropped(&steps.loaded, &sent));
+            request.messages.extend(sent);
 
             if let Some(reason) =
                 super::hook::first_stop(&self.hooks, |hook| hook.before_model(&request, cx))

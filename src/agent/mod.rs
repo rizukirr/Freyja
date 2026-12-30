@@ -11,6 +11,7 @@ mod otel;
 pub(crate) mod repair;
 mod run;
 mod shorten;
+mod skill;
 mod summary;
 mod team;
 mod tool;
@@ -52,6 +53,7 @@ pub struct Agent {
     model: Arc<dyn crate::Model>,
     tools: Vec<Arc<dyn Tool>>,
     definitions: Vec<ToolDefinition>,
+    skills: Vec<Arc<skill::Skill>>,
     template: GenerateRequest,
     max_turns: usize,
     guard: Option<Arc<GuardFn>>,
@@ -265,6 +267,7 @@ impl Agent {
             model: Arc::new(model),
             tools: Vec::new(),
             definitions: Vec::new(),
+            skills: Vec::new(),
             template: GenerateRequest::new(),
             max_turns: 10,
             guard: None,
@@ -296,6 +299,87 @@ impl Agent {
             self.insert(tool.into());
         }
         self
+    }
+
+    /// Adds the skill in `folder`, in the [Agent Skills](https://agentskills.io)
+    /// format: a folder with a `SKILL.md`.
+    ///
+    /// The model sees the skill's name and description, and reads the rest
+    /// when a task needs it, through one tool named `read_skill` that every
+    /// skill shares. A guard sees those calls like any other, so a guard that
+    /// allows tools by name has to allow `read_skill`.
+    ///
+    /// ```no_run
+    /// # fn build(client: freyja::Client) -> std::io::Result<freyja::Agent> {
+    /// use freyja::Agent;
+    ///
+    /// let agent = Agent::new(client).skill("skills/refunds")?;
+    /// # Ok(agent)
+    /// # }
+    /// ```
+    ///
+    /// **Read a skill before you add it.** Its text instructs the model, and
+    /// Freyja cannot tell whether those instructions are safe. It limits what
+    /// a skill reaches:
+    ///
+    /// - Only the folders named here are used. None is searched for.
+    /// - The model can read any file in the folder, except hidden ones such as
+    ///   `.env`, and none outside it, also not through a symbolic link.
+    /// - Nothing in the folder is run, and `allowed-tools` in the header gives
+    ///   no permission. What the model can do is still set by the tools you
+    ///   add and by [`Agent::guard`].
+    /// - A file over 256 KiB, or with characters a reviewer would not see, is
+    ///   refused.
+    ///
+    /// A skill the model has read stays whole for the rest of the
+    /// conversation. The tool output limits never cut it, and once a
+    /// [`crate::Memory`] or [`Agent::summarize_at`] leaves it out, its
+    /// instructions are sent after the system instruction instead. Its tokens
+    /// therefore count on every later request, on top of a window's budget,
+    /// though a provider's prompt cache makes them cheap. This needs a storage
+    /// that keeps the message that loaded the skill.
+    ///
+    /// `SKILL.md` is read here, once. Any other file is read when the model
+    /// asks for it, with a blocking `std::fs` call, so keep the folder
+    /// read-only where the app runs. A relative path starts at the directory
+    /// the app was started in.
+    ///
+    /// # Errors
+    ///
+    /// Fails when `SKILL.md` cannot be read, breaks the format or is refused
+    /// by the rules above, when a skill of the same name was added, and when
+    /// another tool is already named `read_skill`.
+    pub fn skill(mut self, folder: impl AsRef<std::path::Path>) -> std::io::Result<Self> {
+        let folder = folder.as_ref();
+        let added = skill::Skill::read(folder)?;
+        let taken = |what: &str| {
+            std::io::Error::new(
+                std::io::ErrorKind::AlreadyExists,
+                format!("{}: {what}", folder.display()),
+            )
+        };
+        if self.skills.iter().any(|skill| skill.name == added.name) {
+            return Err(taken(&format!(
+                "a skill named {} was already added",
+                added.name
+            )));
+        }
+        if self.skills.is_empty() && self.tools.iter().any(|t| t.name() == skill::TOOL_NAME) {
+            return Err(taken("a tool named read_skill was already added"));
+        }
+        self.skills.push(Arc::new(added));
+        self.insert(Arc::new(skill::ReadSkill(self.skills.clone())));
+        Ok(self)
+    }
+
+    /// Adds several skills, as in `.skills(["skills/refunds", "skills/returns"])?`.
+    ///
+    /// See [`Agent::skill`], including what to check before adding one.
+    pub fn skills(
+        self,
+        folders: impl IntoIterator<Item = impl AsRef<std::path::Path>>,
+    ) -> std::io::Result<Self> {
+        folders.into_iter().try_fold(self, Self::skill)
     }
 
     fn insert(&mut self, tool: Arc<dyn Tool>) {
@@ -435,7 +519,8 @@ impl Agent {
     /// how many bytes are missing, so one large result cannot fill the
     /// context. The note comes on top of `bytes`, and an output it would make
     /// no shorter is sent whole. English text runs at about four bytes a
-    /// token. Unset, every output is sent whole.
+    /// token. Unset, every output is sent whole, and what [`Agent::skill`]'s
+    /// tool returns always is.
     ///
     /// Only what the model sees is shortened. Storage, [`crate::Hook`]s that
     /// watch tools and [`AgentEvent::ToolResult`] get the whole output, and a

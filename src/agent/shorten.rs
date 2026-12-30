@@ -17,11 +17,21 @@ pub(crate) struct Limits {
 /// Always worked out from the full transcript, so a byte count in a note is
 /// right however often an output was shortened before, and a resumed run
 /// sends what the first one would have.
-pub(crate) fn visible(transcript: &[Message], limits: Limits) -> Vec<Message> {
+///
+/// With `skills`, what `read_skill` returned is never shortened, because half
+/// of an instruction can say the opposite of the whole.
+pub(crate) fn visible(transcript: &[Message], limits: Limits, skills: bool) -> Vec<Message> {
     let mut messages = transcript.to_vec();
+    if limits.every.is_none() && limits.old.is_none() {
+        return messages;
+    }
+    let whole = match skills {
+        true => super::skill::results(transcript),
+        false => Vec::new(),
+    };
     let mut turns = 0;
     let mut in_turn = false;
-    for message in messages.iter_mut().rev() {
+    for (index, message) in messages.iter_mut().enumerate().rev() {
         if message.content.iter().any(is_result) {
             if !in_turn {
                 turns += 1;
@@ -33,7 +43,11 @@ pub(crate) fn visible(transcript: &[Message], limits: Limits) -> Vec<Message> {
                 .filter(|(keep, _)| turns > (*keep).max(1))
                 .map(|(_, bytes)| bytes);
             if let Some(limit) = limits.every.into_iter().chain(old).min() {
-                shorten_results(message, limit);
+                shorten_results(message, limit, |id| {
+                    whole
+                        .iter()
+                        .any(|(at, whole, _)| *at == index && *whole == id)
+                });
             }
         }
         if message.role == Role::Assistant {
@@ -47,10 +61,11 @@ fn is_result(part: &InputContent) -> bool {
     matches!(part, InputContent::ToolResult { .. })
 }
 
-/// Shortens every tool output in `message` to `limit`. A message with nothing
-/// over the limit keeps sharing its content with the transcript.
-fn shorten_results(message: &mut Message, limit: usize) {
-    let over = |part: &InputContent| matches!(part, InputContent::ToolResult { output, .. } if output.len() > limit);
+/// Shortens every tool output in `message` to `limit`, except those of the
+/// calls `whole` names. A message with nothing to shorten keeps sharing its
+/// content with the transcript.
+fn shorten_results(message: &mut Message, limit: usize, whole: impl Fn(&str) -> bool) {
+    let over = |part: &InputContent| matches!(part, InputContent::ToolResult { call_id, output } if output.len() > limit && !whole(call_id));
     if !message.content.iter().any(over) {
         return;
     }
@@ -58,10 +73,12 @@ fn shorten_results(message: &mut Message, limit: usize) {
         .content
         .iter()
         .map(|part| match part {
-            InputContent::ToolResult { call_id, output } => InputContent::ToolResult {
-                call_id: call_id.clone(),
-                output: shorten(output, limit).unwrap_or_else(|| output.clone()),
-            },
+            InputContent::ToolResult { call_id, output } if over(part) => {
+                InputContent::ToolResult {
+                    call_id: call_id.clone(),
+                    output: shorten(output, limit).unwrap_or_else(|| output.clone()),
+                }
+            }
             other => other.clone(),
         })
         .collect();
@@ -167,9 +184,9 @@ mod tests {
             every: None,
             old: Some((1, 0)),
         };
-        let sent = visible(&transcript, limits);
+        let sent = visible(&transcript, limits, false);
         assert_ne!(sent[2], transcript[2]);
         assert_eq!(sent[3..], transcript[3..]);
-        assert_eq!(visible(&transcript, Limits::default()), transcript);
+        assert_eq!(visible(&transcript, Limits::default(), false), transcript);
     }
 }

@@ -103,6 +103,18 @@ fn a_path_cannot_leave_the_folder() {
 
 It needs the file to exist. To create one, check its parent folder the same way, and refuse a file name that is a symbolic link.
 
+### Skills
+
+A skill added with `Agent::skill` is instructions to the model, and nothing can prove them safe. Ask the user to review one before you add it:
+
+1. Copy it into the project's repository, so each later change is reviewed too. Never download one when the app runs.
+2. Read every file in the folder, as plain text and not as a rendered page, which hides HTML comments.
+3. Refuse text that sends data somewhere, fetches a URL and follows it, overrides other rules, or hides something from the user.
+4. Remove files the model has no use for, and any secret. It can read every file in the folder that is not hidden.
+5. Keep the folder read-only where the app runs. Files other than `SKILL.md` are read during a run, so they can change after the review.
+
+Then set the guard as if the skill were hostile, because it can only act through the tools you gave the agent.
+
 ## Performance
 
 Most of the time and money goes to model calls, so fewer turns and shorter input matter more than fast Rust code.
