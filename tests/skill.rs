@@ -293,7 +293,9 @@ async fn a_skill_a_window_drops_moves_to_the_system_messages() {
     // Sent exactly once in every later request, and moved by the last.
     assert!(held[1..].iter().all(|(a, b)| a + b == 1), "{held:?}");
     assert_eq!(held[4], (0, 1), "{held:?}");
-    assert_eq!(requests[4].messages[1].role, Role::System);
+    // One message, because some local models refuse a second system message.
+    let system = |message: &&freyja::Message| message.role == Role::System;
+    assert_eq!(requests[4].messages.iter().filter(system).count(), 1);
     let instruction = format!("{:?}", requests[4].messages[0]);
     assert!(instruction.contains("Be brief."));
 }
