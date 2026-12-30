@@ -115,7 +115,7 @@ async fn a_file_is_read_only_from_inside_the_folder() {
         read(&folder, file("references/limits.md")).await,
         "At most 50 euro."
     );
-    let mut refused = vec![
+    let refused = [
         "../secret.md",
         outside.to_str().expect("a path"),
         "references",
@@ -124,13 +124,15 @@ async fn a_file_is_read_only_from_inside_the_folder() {
         "references/../.env",
         "references/hidden.md",
     ];
+    #[cfg(not(unix))]
+    let links: [&str; 0] = [];
     #[cfg(unix)]
-    {
+    let links = {
         std::os::unix::fs::symlink(&outside, folder.path("refunds/link.md")).expect("a link");
         std::os::unix::fs::symlink(".env", folder.path("refunds/env.md")).expect("a link");
-        refused.extend(["link.md", "env.md"]);
-    }
-    for path in refused {
+        ["link.md", "env.md"]
+    };
+    for path in refused.into_iter().chain(links) {
         let output = read(&folder, file(path)).await;
         assert!(output.starts_with("error:"), "{path}: {output}");
         assert!(!output.contains("=secret"), "{path}: {output}");
