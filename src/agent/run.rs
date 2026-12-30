@@ -66,6 +66,22 @@ impl Agent {
         Self::spanned(self.run_inner(messages, steps, cx, sink, zero, false)).await
     }
 
+    /// The system instruction and the skills `sent` no longer holds, as one
+    /// message or none. One, because the chat template of some local models
+    /// refuses a second system message.
+    fn instruction(&self, loaded: &[Loaded], sent: &[Message]) -> Vec<Message> {
+        let parts: Vec<String> = self
+            .system
+            .iter()
+            .cloned()
+            .chain(skill::dropped(loaded, sent))
+            .collect();
+        match parts.is_empty() {
+            true => Vec::new(),
+            false => vec![Message::text(crate::Role::System, parts.join("\n\n"))],
+        }
+    }
+
     /// Appends what `steps` holds unsaved, if anything.
     async fn save(&self, steps: &mut Steps<'_>) -> Result<(), Error> {
         if steps.unsaved.is_empty() {
@@ -261,11 +277,6 @@ impl Agent {
         let mut stop = StopReason::MaxTurns;
         let mut turns = 0usize;
 
-        let system: Vec<Message> = self
-            .system
-            .iter()
-            .map(|system| Message::text(crate::Role::System, system.clone()))
-            .collect();
         let mut summary = self.saved_summary(&transcript, &mut steps).await;
         // The tokens the last call reported, and how many messages they cover.
         let mut measured: Option<(u64, usize)> = None;
@@ -296,13 +307,12 @@ impl Agent {
                 super::shorten::visible(&transcript, self.output_limits, !self.skills.is_empty());
             skill::note(&self.skills, &transcript, &mut steps.loaded);
             let covers = self.summarize.as_ref().and_then(|setting| {
-                let mut system = system.clone();
-                if !steps.loaded.is_empty() {
-                    let sent = summary::condensed(visible.clone(), summary.as_ref());
-                    system.extend(skill::dropped(&steps.loaded, &sent));
-                }
+                let sent = match steps.loaded.is_empty() {
+                    true => Vec::new(),
+                    false => summary::condensed(visible.clone(), summary.as_ref()),
+                };
                 summary::cut(
-                    &system,
+                    &self.instruction(&steps.loaded, &sent),
                     &visible,
                     summary.as_ref(),
                     measured,
@@ -322,11 +332,8 @@ impl Agent {
                     break;
                 }
             }
-            request.messages = system.clone();
             let sent = summary::condensed(visible, summary.as_ref());
-            request
-                .messages
-                .extend(skill::dropped(&steps.loaded, &sent));
+            request.messages = self.instruction(&steps.loaded, &sent);
             request.messages.extend(sent);
 
             if let Some(reason) =

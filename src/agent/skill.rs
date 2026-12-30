@@ -1,6 +1,6 @@
 //! Skill folders the app names, offered to the model through one tool.
 
-use crate::{Context, InputContent, Message, Role, Tool, ToolDefinition, ToolError, ToolFuture};
+use crate::{Context, InputContent, Message, Tool, ToolDefinition, ToolError, ToolFuture};
 use serde::Deserialize;
 use serde_json::json;
 use std::collections::HashMap;
@@ -105,13 +105,13 @@ pub(crate) fn note(skills: &[Arc<Skill>], messages: &[Message], loaded: &mut Vec
     }
 }
 
-/// The `loaded` skills whose first read is gone from `sent`, as messages that
-/// go after the system instruction.
+/// The `loaded` skills whose first read is gone from `sent`, as texts that go
+/// after the system instruction.
 ///
 /// Older messages go first and stay gone, so a skill that moved here stays
 /// here, in the same order, which keeps the start of the prompt the same for
 /// the provider's cache.
-pub(crate) fn dropped(loaded: &[Loaded], sent: &[Message]) -> Vec<Message> {
+pub(crate) fn dropped(loaded: &[Loaded], sent: &[Message]) -> Vec<String> {
     if loaded.is_empty() {
         return Vec::new();
     }
@@ -124,12 +124,9 @@ pub(crate) fn dropped(loaded: &[Loaded], sent: &[Message]) -> Vec<Message> {
             })
         })
         .map(|old| {
-            Message::text(
-                Role::System,
-                format!(
-                    "You read this skill earlier in the conversation. It still applies.\n\n{}",
-                    old.skill.text()
-                ),
+            format!(
+                "You read this skill earlier in the conversation. It still applies.\n\n{}",
+                old.skill.text()
             )
         })
         .collect()

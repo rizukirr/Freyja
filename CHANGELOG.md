@@ -2,7 +2,9 @@
 
 Notable changes per release. Freyja is pre-1.0, so a minor version may break.
 
-## Unreleased
+## 0.15.0 - 2026-12-30
+
+An agent can now use [Agent Skills](https://agentskills.io) from folders you name: `.skill("skills/refunds")?`. Nothing breaks.
 
 ### Added
 
