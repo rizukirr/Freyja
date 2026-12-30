@@ -2,6 +2,12 @@
 
 Notable changes per release. Freyja is pre-1.0, so a minor version may break.
 
+## Unreleased
+
+### Added
+
+- `Agent::skill` and `Agent::skills` add [Agent Skills](https://agentskills.io) from folders you name: `.skill("skills/refunds")?`. The model sees each name and description, and reads the rest through one tool, `read_skill`. Nothing is searched for or run. Read a skill before you add it, because Freyja cannot tell whether its instructions are safe.
+
 ## 0.14.0 - 2026-12-24
 
 Several `#[tool]` functions can now be added in one call: `.tools([read, write, execute])`.
